@@ -1150,7 +1150,7 @@ $monthLabel = fcc_month_label($monthStart);
     <link rel="stylesheet" href="<?= n360_asset('assets/css/main_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/footer_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/content_n360.css') ?>">
-    <link rel="stylesheet" href="<?= htmlspecialchars(n360_asset_url('assets/css/flota_control_conductores_salidas_n360.css') . '&ctrl=classification-preview-1', ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars(n360_asset_url('assets/css/flota_control_conductores_salidas_n360.css') . '&ctrl=unit-toggle-1', ENT_QUOTES, 'UTF-8') ?>">
     <link rel="stylesheet" href="<?= htmlspecialchars(n360_asset_url('assets/css/flota_salida_historial_n360.css') . '&hist=1', ENT_QUOTES, 'UTF-8') ?>">
 </head>
 <body class="fcc-screen">
@@ -1301,7 +1301,11 @@ $monthLabel = fcc_month_label($monthStart);
         <?php endif; ?>
 
         <section class="fcc-units" data-fcc-units>
-            <?php if (!$reportUnits): ?>
+            <?php if ($reportUnits): ?>
+                <button type="button" class="fcc-btn fcc-btn--soft fcc-units-toggle" data-fcc-toggle-all-units aria-expanded="false">
+                    <i class="bi bi-arrows-expand" aria-hidden="true"></i> <span>Expandir todos</span>
+                </button>
+            <?php else: ?>
                 <div class="fcc-empty">
                     <i class="bi bi-calendar2-x"></i>
                     <strong>No hay unidades para mostrar.</strong>
@@ -1312,7 +1316,7 @@ $monthLabel = fcc_month_label($monthStart);
             <?php foreach ($reportUnits as $index => $unit): ?>
                 <article class="fcc-unit-card" data-fcc-unit data-unit-id="<?= (int)$unit['id'] ?>" data-unit-search="<?= fcc_h(strtolower(($unit['label'] ?? '') . ' ' . json_encode($unit['rows'], JSON_UNESCAPED_UNICODE))) ?>">
                     <div class="fcc-unit-head">
-                        <button class="fcc-unit-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#fcc-unit-<?= (int)$unit['id'] ?>" aria-expanded="<?= $index === 0 ? 'true' : 'false' ?>">
+                        <button class="fcc-unit-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#fcc-unit-<?= (int)$unit['id'] ?>" aria-controls="fcc-unit-<?= (int)$unit['id'] ?>" aria-expanded="<?= $index === 0 ? 'true' : 'false' ?>">
                             <span class="fcc-unit-icon"><i class="bi bi-bus-front-fill"></i></span>
                             <span>
                                 <strong><?= fcc_h($unit['label']) ?></strong>
@@ -1329,7 +1333,7 @@ $monthLabel = fcc_month_label($monthStart);
                         </div>
                     </div>
 
-                    <div id="fcc-unit-<?= (int)$unit['id'] ?>" class="collapse <?= $index === 0 ? 'show' : '' ?>">
+                    <div id="fcc-unit-<?= (int)$unit['id'] ?>" class="collapse <?= $index === 0 ? 'show' : '' ?>" data-fcc-unit-content>
                         <div class="fcc-table-wrap">
                             <table class="fcc-table">
                                 <thead>
@@ -1627,10 +1631,20 @@ $monthLabel = fcc_month_label($monthStart);
                                 <th scope="col">Unidad</th>
                                 <th scope="col">Fecha</th>
                                 <th scope="col">Ruta</th>
-                                <th scope="col">Sentido propuesto</th>
+                                <th scope="col">
+                                    Sentido propuesto
+                                    <select class="fcc-classification-filter" data-fcc-classification-filter aria-label="Filtrar por sentido propuesto">
+                                        <option value="">Todos</option>
+                                        <option value="IDA">IDA</option>
+                                        <option value="RETORNO">RETORNO</option>
+                                    </select>
+                                </th>
                             </tr>
                         </thead>
                         <tbody data-fcc-classification-rows></tbody>
+                        <tbody data-fcc-classification-no-results hidden>
+                            <tr><td colspan="4" class="fcc-driver-empty">No hay viajes con el sentido seleccionado.</td></tr>
+                        </tbody>
                     </table>
                 </div>
                 <p class="fcc-payment-range-help" data-fcc-classification-warning hidden>
@@ -1978,7 +1992,7 @@ window.N360_SALPROG_HISTORY = {
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="<?= n360_asset('assets/js/sidebar_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/header_n360.js') ?>"></script>
-<script src="<?= htmlspecialchars(n360_asset_url('assets/js/flota_control_conductores_salidas_n360.js') . '&ctrl=classification-preview-1', ENT_QUOTES, 'UTF-8') ?>"></script>
+<script src="<?= htmlspecialchars(n360_asset_url('assets/js/flota_control_conductores_salidas_n360.js') . '&ctrl=unit-toggle-1', ENT_QUOTES, 'UTF-8') ?>"></script>
 <script src="<?= htmlspecialchars(n360_asset_url('assets/js/flota_salida_historial_n360.js') . '&hist=official-approval-1', ENT_QUOTES, 'UTF-8') ?>"></script>
 <?php n360_render_footer(); ?>
 </body>

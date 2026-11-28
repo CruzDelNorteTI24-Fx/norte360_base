@@ -592,6 +592,19 @@
     gap: 14px;
 }
 
+.fcc-units-toggle {
+    align-self: flex-end;
+}
+
+.fcc-units-toggle[aria-disabled="true"] {
+    opacity: .65;
+    cursor: wait;
+}
+
+.fcc-unit-card [data-fcc-unit-content].collapse:not(.show) {
+    display: none;
+}
+
 .fcc-unit-card {
     overflow: hidden;
     border: 1px solid #d7e4f2;
@@ -1579,6 +1592,19 @@ body.fcc-screen .modal-backdrop {
 
 .fcc-classification-modal .fcc-driver-table {
     min-width: 460px;
+}
+
+.fcc-classification-filter {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 5px 8px;
+    border: 1px solid #cbdbe9;
+    border-radius: 6px;
+    background: #fff;
+    color: #14263d;
+    font: inherit;
+    text-transform: none;
 }
 
 .fcc-classification-modal .modal-footer {

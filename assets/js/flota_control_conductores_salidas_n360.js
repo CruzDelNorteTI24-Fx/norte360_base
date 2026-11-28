@@ -582,6 +582,17 @@
     });
   }
 
+  function filterClassificationPreview(filter) {
+    const modal = filter.closest('dialog');
+    const direction = filter.value;
+    let hasMatches = false;
+    modal.querySelectorAll('[data-fcc-classification-direction]').forEach((row) => {
+      row.hidden = direction !== '' && row.dataset.fccClassificationDirection !== direction;
+      if (!row.hidden) hasMatches = true;
+    });
+    modal.querySelector('[data-fcc-classification-no-results]').hidden = direction === '' || hasMatches;
+  }
+
   function showClassificationPreview() {
     const rows = dirtyRows().filter((row) => automaticDirections.has(row.dataset.fccRow));
     const counts = { IDA: 0, RETORNO: 0 };
@@ -592,7 +603,7 @@
       const date = formatDateValue(row.dataset.fccDate);
       const time = row.dataset.fccHora;
       counts[direction] += 1;
-      return `<tr>
+      return `<tr data-fcc-classification-direction="${direction}">
         <td>${escapeHtml(unit || '-')}</td>
         <td>${escapeHtml(date)}${time ? `<small>${escapeHtml(time)}</small>` : ''}</td>
         <td>${escapeHtml(route)}</td>
@@ -614,6 +625,9 @@
     modal.querySelector('[data-fcc-classification-results]').hidden = rows.length === 0;
     modal.querySelector('[data-fcc-classification-empty]').hidden = rows.length !== 0;
     modal.querySelector('[data-fcc-classification-warning]').hidden = counts.RETORNO === 0;
+    const filter = modal.querySelector('[data-fcc-classification-filter]');
+    filter.value = '';
+    filterClassificationPreview(filter);
     if (!modal.open) modal.showModal();
   }
 
@@ -888,6 +902,8 @@
     save?.addEventListener('click', () => saveBulkRows(save));
     cancel?.addEventListener('click', cancelBulkChanges);
     document.querySelector('[data-fcc-classify-origin]')?.addEventListener('click', classifyByOrigin);
+    const previewFilter = document.querySelector('[data-fcc-classification-filter]');
+    previewFilter?.addEventListener('change', () => filterClassificationPreview(previewFilter));
 
     document.querySelectorAll('[data-fcc-field]').forEach((field) => {
       const eventName = field.matches('select, input[type="checkbox"]') ? 'change' : 'input';
@@ -1096,19 +1112,70 @@
     return cards.filter((card) => compact(card.dataset.unitId || '') === selectedUnit);
   }
 
+  function setUnitExpanded(content, expanded) {
+    if (content.classList.contains('collapsing') || content.classList.contains('show') === expanded) return;
+    const Collapse = window.bootstrap?.Collapse;
+    if (Collapse) {
+      const controller = Collapse.getOrCreateInstance(content, { toggle: false });
+      if (expanded) controller.show();
+      else controller.hide();
+      return;
+    }
+
+    content.classList.toggle('show', expanded);
+    const toggle = content.closest('[data-fcc-unit]')?.querySelector('.fcc-unit-toggle');
+    toggle?.setAttribute('aria-expanded', String(expanded));
+    content.dispatchEvent(new Event(expanded ? 'shown.bs.collapse' : 'hidden.bs.collapse', { bubbles: true }));
+  }
+
+  function setupUnitCardsToggle() {
+    const units = document.querySelector('[data-fcc-units]');
+    const button = units?.querySelector('[data-fcc-toggle-all-units]');
+    if (!button) return;
+    const panels = Array.from(units.querySelectorAll('[data-fcc-unit-content]'));
+    const label = button.querySelector('span');
+    const icon = button.querySelector('i');
+    const isTransitioning = () => panels.some((panel) => panel.classList.contains('collapsing'));
+
+    const syncToggle = () => {
+      const busy = isTransitioning();
+      button.setAttribute('aria-disabled', String(busy));
+      if (busy) return;
+      const allExpanded = panels.every((panel) => panel.classList.contains('show'));
+      button.setAttribute('aria-expanded', String(allExpanded));
+      label.textContent = allExpanded ? 'Colapsar todos' : 'Expandir todos';
+      icon.classList.toggle('bi-arrows-collapse', allExpanded);
+      icon.classList.toggle('bi-arrows-expand', !allExpanded);
+    };
+
+    button.setAttribute('aria-controls', panels.map((panel) => panel.id).join(' '));
+    units.addEventListener('shown.bs.collapse', syncToggle);
+    units.addEventListener('hidden.bs.collapse', syncToggle);
+    units.addEventListener('show.bs.collapse', () => requestAnimationFrame(syncToggle));
+    units.addEventListener('hide.bs.collapse', () => requestAnimationFrame(syncToggle));
+
+    button.addEventListener('click', () => {
+      if (isTransitioning()) return;
+      const expand = panels.some((panel) => !panel.classList.contains('show'));
+      panels.forEach((panel) => setUnitExpanded(panel, expand));
+      syncToggle();
+    });
+
+    if (!window.bootstrap?.Collapse) {
+      panels.forEach((panel) => {
+        const toggle = panel.closest('[data-fcc-unit]')?.querySelector('.fcc-unit-toggle');
+        toggle?.addEventListener('click', () => setUnitExpanded(panel, !panel.classList.contains('show')));
+      });
+    }
+    syncToggle();
+  }
+
   function expandSelectedScreenUnit() {
     const selectedUnit = compact(document.querySelector('[data-fcc-unit-screen]')?.value || 'TODOS');
     if (!selectedUnit || selectedUnit === 'TODOS') return;
     const card = document.querySelector(`[data-fcc-unit][data-unit-id="${cssEscape(selectedUnit)}"]`);
-    const content = card?.querySelector('.collapse');
-    const toggle = card?.querySelector('.fcc-unit-toggle');
-    if (!content) return;
-    if (window.bootstrap?.Collapse) {
-      window.bootstrap.Collapse.getOrCreateInstance(content, { toggle: false }).show();
-    } else {
-      content.classList.add('show');
-      toggle?.setAttribute('aria-expanded', 'true');
-    }
+    const content = card?.querySelector('[data-fcc-unit-content]');
+    if (content) setUnitExpanded(content, true);
   }
 
   function refreshDayAmountCoverage() {
@@ -2653,6 +2720,7 @@
     });
   });
   setupBulkEdit();
+  setupUnitCardsToggle();
   setupScreenFilters();
   setupPdfButtons();
   setupPaymentExportButtons();
