@@ -1550,6 +1550,48 @@ body.fcc-screen .modal-backdrop {
     display: none;
 }
 
+.fcc-classification-modal {
+    width: min(760px, calc(100% - 24px));
+    max-height: calc(100dvh - 32px);
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+}
+
+.fcc-classification-modal::backdrop {
+    background: rgba(15, 23, 42, 0.55);
+}
+
+.fcc-classification-modal .modal-content {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 32px);
+}
+
+.fcc-classification-modal .modal-body {
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.fcc-classification-modal .fcc-driver-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fcc-classification-modal .fcc-driver-table {
+    min-width: 460px;
+}
+
+.fcc-classification-modal .modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    padding: 12px 20px;
+    border-top: 1px solid #d7e4f2;
+}
+
+.fcc-classification-modal [hidden] {
+    display: none;
+}
+
 .fcc-payment-range-modal .modal-footer {
     padding: 14px 20px 18px;
     border-top: 1px solid #d7e4f2;

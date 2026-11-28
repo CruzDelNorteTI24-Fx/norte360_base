@@ -461,6 +461,17 @@ function fcc_ida_vuelta($value): string {
     return 'PENDIENTE';
 }
 
+function fcc_direction_by_origin($value): string {
+    $origin = trim((string)$value);
+    $origin = preg_replace('/^[\p{Z}\s]+|[\p{Z}\s]+$/u', '', $origin) ?? $origin;
+    if ($origin === '') {
+        return '';
+    }
+
+    $containsLima = preg_match('/(?<![\p{L}\p{M}\p{N}])Lima(?![\p{L}\p{M}\p{N}])/iu', $origin) === 1;
+    return $containsLima ? 'RETORNO' : 'IDA';
+}
+
 function fcc_hojaruta_key($value): string {
     $value = trim((string)$value);
     if ($value === '') {
@@ -577,6 +588,70 @@ function fcc_prepare_driver_update(mysqli $conn): mysqli_stmt {
     return $stmt;
 }
 
+function fcc_classification_payments(array $row, bool $returnTrip): array {
+    $drivers = fcc_conductores($row['clm_salprog_conductores_texto'] ?? '');
+    $payments = [];
+    foreach ([1, 2] as $slot) {
+        $payments['cond' . $slot . '_estado'] = $returnTrip ? '' : fcc_conductor_estado(
+            $row['clm_salprog_cond' . $slot . '_estado'] ?? '', isset($drivers[$slot - 1])
+        );
+        $amount = $returnTrip ? '' : fcc_importe_input($row['clm_salprog_imtotalcond' . $slot] ?? null);
+        [$integer, $decimal] = array_pad(explode('.', $amount, 2), 2, '');
+        $payments['cond' . $slot . '_importe'] = $amount === '' ? '' : $integer . '.' . str_pad($decimal, 4, '0');
+    }
+    return $payments;
+}
+
+function fcc_validate_classification(array $payload, array $row, string $month): void {
+    $expected = $payload['classification'];
+    $origin = trim((string)($row['clm_salprog_origen'] ?? ''));
+    $previous = fcc_ida_vuelta($row['clm_salprog_estadoidavuelta'] ?? '');
+    $stale = 'La ruta, el estado o los pagos de un viaje cambiaron. Actualiza la página antes de clasificar.';
+    if (substr((string)$row['clm_salprog_fecha_operativa'], 0, 7) !== $month
+        || fcc_revision_is_anulada((string)($row['clm_salprog_revision_estado'] ?? ''))
+        || $origin !== ($expected['origin'] ?? null)
+        || $previous !== 'PENDIENTE'
+        || $previous !== ($expected['previous_direction'] ?? null)
+        || fcc_direction_by_origin($origin) !== $payload['ida_vuelta']) {
+        throw new RuntimeException($stale, 409);
+    }
+
+    if ($payload['ida_vuelta'] === 'RETORNO') {
+        foreach (fcc_classification_payments($row, false) as $field => $value) {
+            if ($value !== ($expected['payments'][$field] ?? null)) {
+                throw new RuntimeException($stale, 409);
+            }
+        }
+    }
+}
+
+function fcc_classify_locked_directions(mysqli $conn, array $idsByDirection): void {
+    foreach ($idsByDirection as $direction => $ids) {
+        $clearPayments = $direction === 'RETORNO'
+            ? ', clm_salprog_cond1_estado = NULL, clm_salprog_imtotalcond1 = NULL,
+                 clm_salprog_cond2_estado = NULL, clm_salprog_imtotalcond2 = NULL'
+            : '';
+        foreach (array_chunk($ids, 300) as $batch) {
+            $placeholders = implode(', ', array_fill(0, count($batch), '?'));
+            $stmt = $conn->prepare("UPDATE tb_progbuses_salida_consolidado
+                SET clm_salprog_estadoidavuelta = ? $clearPayments
+                WHERE clm_salprog_id IN ($placeholders)");
+            if (!$stmt) {
+                throw new RuntimeException('No se pudo preparar la clasificación de los viajes.');
+            }
+            try {
+                $params = array_merge([$direction], $batch);
+                fcc_bind($stmt, 's' . str_repeat('i', count($batch)), $params);
+                if (!$stmt->execute()) {
+                    throw new RuntimeException('No se pudo guardar la clasificación de los viajes.');
+                }
+            } finally {
+                $stmt->close();
+            }
+        }
+    }
+}
+
 if (empty($_SESSION['fcc_token'])) {
     $_SESSION['fcc_token'] = bin2hex(random_bytes(16));
 }
@@ -663,51 +738,95 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!is_array($items) || !$items) {
             fcc_json(false, [], 'No hay filas modificadas para guardar.', 422);
         }
-        if (count($items) > 300) {
-            fcc_json(false, [], 'Selecciona menos de 300 registros por guardado masivo.', 422);
-        }
-
         $stmt = null;
         $transactionStarted = false;
         try {
-            $payloads = array_map(static fn($item) => fcc_driver_update_payload(is_array($item) ? $item : []), $items);
-            $lockedPayloads = $payloads;
-            usort($lockedPayloads, static fn($a, $b) => $a['id'] <=> $b['id']);
-            if (!$conn->begin_transaction()) throw new RuntimeException('No se pudo iniciar el guardado.');
-            $transactionStarted = true;
-            foreach ($lockedPayloads as $payload) {
-                n360_flota_lock_driver_order($conn, $payload['id'], $payload['expected_order_token']);
+            $payloads = [];
+            $manualPayloads = [];
+            foreach ($items as $item) {
+                $payload = fcc_driver_update_payload(is_array($item) ? $item : []);
+                $id = $payload['id'];
+                if (isset($payloads[$id])) {
+                    throw new InvalidArgumentException('Hay viajes repetidos en el lote.');
+                }
+                $classification = $item['classification'] ?? null;
+                $payload['classification'] = is_array($classification) ? $classification : null;
+                $payloads[$id] = $payload;
+                if (($payload['classification']['direction_only'] ?? false) !== true) {
+                    $manualPayloads[$id] = $payload;
+                }
+            }
+            if (count($manualPayloads) > 300) {
+                throw new InvalidArgumentException('Selecciona hasta 300 registros de edición manual por guardado masivo.');
             }
 
-            $stmt = fcc_prepare_driver_update($conn);
-            $idaVuelta = $viajeImporte = $viajeComentario = $cond1Estado = $cond1Importe = $cond1Obs = $cond2Estado = $cond2Importe = $cond2Obs = '';
-            $id = 0;
-            $stmt->bind_param('sssssssssi', $idaVuelta, $viajeImporte, $viajeComentario, $cond1Estado, $cond1Importe, $cond1Obs, $cond2Estado, $cond2Importe, $cond2Obs, $id);
-
-            foreach ($payloads as $payload) {
-                $idaVuelta = $payload['ida_vuelta'];
-                $viajeImporte = $payload['viaje_importe'];
-                $viajeComentario = $payload['viaje_comentario'];
-                $cond1Estado = $payload['cond1_estado'];
-                $cond1Importe = $payload['cond1_importe'];
-                $cond1Obs = $payload['cond1_observacion'];
-                $cond2Estado = $payload['cond2_estado'];
-                $cond2Importe = $payload['cond2_importe'];
-                $cond2Obs = $payload['cond2_observacion'];
-                $id = $payload['id'];
-                if (!$stmt->execute()) {
-                    throw new RuntimeException($stmt->error ?: 'No se pudo guardar la gestion del conductor.');
+            $ids = array_keys($payloads);
+            sort($ids, SORT_NUMERIC);
+            $month = (string)($_POST['month'] ?? '');
+            $classifiedIds = [];
+            if (!$conn->begin_transaction()) throw new RuntimeException('No se pudo iniciar el guardado.');
+            $transactionStarted = true;
+            foreach (array_chunk($ids, 300) as $batch) {
+                $placeholders = implode(', ', array_fill(0, count($batch), '?'));
+                $rows = fcc_fetch_all($conn, "SELECT * FROM tb_progbuses_salida_consolidado
+                    WHERE clm_salprog_id IN ($placeholders) ORDER BY clm_salprog_id FOR UPDATE",
+                    str_repeat('i', count($batch)), $batch);
+                if (count($rows) !== count($batch)) {
+                    throw new RuntimeException('No se encontró uno de los viajes seleccionados.', 404);
+                }
+                foreach ($rows as $row) {
+                    $id = (int)$row['clm_salprog_id'];
+                    $payload = $payloads[$id];
+                    if (!hash_equals(n360_flota_driver_order_token($row), $payload['expected_order_token'])) {
+                        throw new RuntimeException('Los conductores de un viaje cambiaron. Actualiza la página antes de guardar.', 409);
+                    }
+                    if ($payload['classification'] === null) {
+                        continue;
+                    }
+                    fcc_validate_classification($payload, $row, $month);
+                    if (!isset($manualPayloads[$id])) {
+                        $direction = $payload['ida_vuelta'];
+                        $classifiedIds[$direction][] = $id;
+                        $payloads[$id] = array_merge([
+                            'id' => $id,
+                            'ida_vuelta' => $direction,
+                        ], fcc_classification_payments($row, $direction === 'RETORNO'));
+                    }
                 }
             }
 
-            $stmt->close();
-            $stmt = null;
+            fcc_classify_locked_directions($conn, $classifiedIds);
+
+            if ($manualPayloads) {
+                $stmt = fcc_prepare_driver_update($conn);
+                $idaVuelta = $viajeImporte = $viajeComentario = $cond1Estado = $cond1Importe = $cond1Obs = $cond2Estado = $cond2Importe = $cond2Obs = '';
+                $id = 0;
+                $stmt->bind_param('sssssssssi', $idaVuelta, $viajeImporte, $viajeComentario, $cond1Estado, $cond1Importe, $cond1Obs, $cond2Estado, $cond2Importe, $cond2Obs, $id);
+
+                foreach ($manualPayloads as $id => $payload) {
+                    $idaVuelta = $payload['ida_vuelta'];
+                    $viajeImporte = $payload['viaje_importe'];
+                    $viajeComentario = $payload['viaje_comentario'];
+                    $cond1Estado = $payload['cond1_estado'];
+                    $cond1Importe = $payload['cond1_importe'];
+                    $cond1Obs = $payload['cond1_observacion'];
+                    $cond2Estado = $payload['cond2_estado'];
+                    $cond2Importe = $payload['cond2_importe'];
+                    $cond2Obs = $payload['cond2_observacion'];
+                    if (!$stmt->execute()) {
+                        throw new RuntimeException($stmt->error ?: 'No se pudo guardar la gestion del conductor.');
+                    }
+                    unset($payloads[$id]['classification']);
+                }
+                $stmt->close();
+                $stmt = null;
+            }
             if (!$conn->commit()) throw new RuntimeException('No se pudo confirmar el guardado.');
             $transactionStarted = false;
 
             fcc_json(true, [
                 'actualizados' => count($payloads),
-                'rows' => $payloads,
+                'rows' => array_values($payloads),
                 'actualizado' => date('d/m/Y H:i'),
             ], count($payloads) . ' registro(s) actualizados correctamente.');
         } catch (InvalidArgumentException $e) {
@@ -1031,7 +1150,7 @@ $monthLabel = fcc_month_label($monthStart);
     <link rel="stylesheet" href="<?= n360_asset('assets/css/main_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/footer_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/content_n360.css') ?>">
-    <link rel="stylesheet" href="<?= htmlspecialchars(n360_asset_url('assets/css/flota_control_conductores_salidas_n360.css') . '&ctrl=payment-check-1', ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="stylesheet" href="<?= htmlspecialchars(n360_asset_url('assets/css/flota_control_conductores_salidas_n360.css') . '&ctrl=classification-preview-1', ENT_QUOTES, 'UTF-8') ?>">
     <link rel="stylesheet" href="<?= htmlspecialchars(n360_asset_url('assets/css/flota_salida_historial_n360.css') . '&hist=1', ENT_QUOTES, 'UTF-8') ?>">
 </head>
 <body class="fcc-screen">
@@ -1171,8 +1290,9 @@ $monthLabel = fcc_month_label($monthStart);
                 </div>
             </div>
             <div class="fcc-bulk-panel__actions">
-                <span class="fcc-bulk-count" data-fcc-bulk-count>0 filas modificadas</span>
+                <span class="fcc-bulk-count" data-fcc-bulk-count role="status">0 filas modificadas</span>
                 <button type="button" class="fcc-btn <?= $driverColumnsReady ? 'fcc-btn--primary' : 'fcc-btn--soft' ?>" data-fcc-bulk-toggle <?= $driverColumnsReady ? '' : 'disabled' ?>><i class="bi <?= $driverColumnsReady ? 'bi-toggles2' : 'bi-toggles' ?>"></i> <?= $driverColumnsReady ? 'Desactivar masivo' : 'Activar masivo' ?></button>
+                <button type="button" class="fcc-btn fcc-btn--soft" data-fcc-classify-origin <?= $driverColumnsReady ? '' : 'disabled' ?> aria-haspopup="dialog" title="Clasificar los viajes visibles con Ida/Vuelta pendiente"><i class="bi bi-signpost-split"></i> Clasificar por origen</button>
                 <button type="button" class="fcc-btn fcc-btn--primary" data-fcc-bulk-save disabled><i class="bi bi-save2"></i> Guardar cambios</button>
                 <button type="button" class="fcc-btn fcc-btn--soft" data-fcc-bulk-cancel disabled><i class="bi bi-x-circle"></i> Cancelar cambios</button>
             </div>
@@ -1308,6 +1428,9 @@ $monthLabel = fcc_month_label($monthStart);
                                             data-fcc-hora="<?= fcc_h($unitRow['hora']) ?>"
                                             data-fcc-revision="<?= fcc_h($unitRow['revision']) ?>"
                                             data-fcc-origen="<?= fcc_h($fccRowOrigen) ?>"
+                                            <?php if ($canEdit && $driverColumnsReady && $hasSchedule && !$isAnulado): ?>
+                                                data-fcc-origin-direction="<?= fcc_direction_by_origin($fccRowOrigen) ?>"
+                                            <?php endif; ?>
                                             data-fcc-destino="<?= fcc_h($fccRowDestino) ?>"
                                             data-fcc-hojaruta="<?= fcc_h($unitRow['hoja_ruta']) ?>"
                                             data-fcc-hojaruta-validada="<?= !empty($unitRow['hoja_ruta_validada']) ? '1' : '0' ?>"
@@ -1484,6 +1607,44 @@ $monthLabel = fcc_month_label($monthStart);
 
     <?php n360_render_content_separator('bottom'); ?>
 </div>
+
+<?php if ($canEdit && $driverColumnsReady): ?>
+<dialog class="fcc-driver-modal fcc-classification-modal" id="fccClassificationModal" aria-labelledby="fccClassificationTitle">
+    <div class="modal-content">
+        <header class="modal-header">
+            <h2 class="modal-title" id="fccClassificationTitle">Clasificación por confirmar</h2>
+        </header>
+        <div class="modal-body">
+            <div data-fcc-classification-results hidden>
+                <div class="fcc-driver-kpis">
+                    <article><span>IDA</span><strong data-fcc-classification-ida>0</strong></article>
+                    <article><span>RETORNO</span><strong data-fcc-classification-return>0</strong></article>
+                </div>
+                <div class="fcc-driver-table-wrap" role="region" aria-label="Viajes clasificados" tabindex="0">
+                    <table class="fcc-driver-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Unidad</th>
+                                <th scope="col">Fecha</th>
+                                <th scope="col">Ruta</th>
+                                <th scope="col">Sentido propuesto</th>
+                            </tr>
+                        </thead>
+                        <tbody data-fcc-classification-rows></tbody>
+                    </table>
+                </div>
+                <p class="fcc-payment-range-help" data-fcc-classification-warning hidden>
+                    Al guardar un RETORNO se borrarán los importes y estados de pago de sus conductores.
+                </p>
+            </div>
+            <p class="mb-0" data-fcc-classification-empty hidden>No hay viajes visibles con Ida/Vuelta pendiente y origen registrado.</p>
+        </div>
+        <form method="dialog" class="modal-footer">
+            <button type="submit" class="fcc-btn fcc-btn--primary" autofocus>Volver a la tabla</button>
+        </form>
+    </div>
+</dialog>
+<?php endif; ?>
 
 <div class="modal fade fcc-driver-modal" id="fccDriverSummaryModal" tabindex="-1" aria-labelledby="fccDriverSummaryTitle" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
@@ -1817,7 +1978,7 @@ window.N360_SALPROG_HISTORY = {
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="<?= n360_asset('assets/js/sidebar_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/header_n360.js') ?>"></script>
-<script src="<?= htmlspecialchars(n360_asset_url('assets/js/flota_control_conductores_salidas_n360.js') . '&ctrl=payment-check-1', ENT_QUOTES, 'UTF-8') ?>"></script>
+<script src="<?= htmlspecialchars(n360_asset_url('assets/js/flota_control_conductores_salidas_n360.js') . '&ctrl=classification-preview-1', ENT_QUOTES, 'UTF-8') ?>"></script>
 <script src="<?= htmlspecialchars(n360_asset_url('assets/js/flota_salida_historial_n360.js') . '&hist=official-approval-1', ENT_QUOTES, 'UTF-8') ?>"></script>
 <?php n360_render_footer(); ?>
 </body>

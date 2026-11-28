@@ -6,10 +6,13 @@
   const report = cfg.report || {};
   const tripMap = new Map();
   const rowBaselines = new Map();
+  const automaticDirections = new Map();
+  const driverPaymentFields = ['cond1_estado', 'cond1_importe', 'cond2_estado', 'cond2_importe'];
   const selectedScreenDays = new Set();
   const selectedScreenDirections = new Set();
   let pendingPaymentExport = '';
   let bulkMode = false;
+  let bulkSaving = false;
 
   const clean = (value) => String(value || '').replace(/[ \t]+/g, ' ').replace(/\n\s+/g, '\n').trim();
   const compact = (value) => clean(value).replace(/\s+/g, ' ');
@@ -457,6 +460,7 @@
     if (!id || id === '0') return;
     if (row.dataset.fccAnulado === '1') return;
     rowBaselines.set(id, comparableRowValues(rowValues(row)));
+    automaticDirections.delete(id);
     row.classList.remove('is-bulk-dirty');
   }
 
@@ -472,6 +476,7 @@
     setMoneyInputValue(fields.cond1_importe, baseline.cond1_importe || '', false);
     setMoneyInputValue(fields.cond2_importe, baseline.cond2_importe || '', false);
     applyRoundTripState(row, false);
+    automaticDirections.delete(id);
     row.classList.remove('is-bulk-dirty');
   }
 
@@ -535,9 +540,10 @@
     const cancel = document.querySelector('[data-fcc-bulk-cancel]');
     const toggle = document.querySelector('[data-fcc-bulk-toggle]');
     if (panel) panel.classList.toggle('is-active', bulkMode);
-    if (countText) countText.textContent = `${count} fila${count === 1 ? '' : 's'} modificada${count === 1 ? '' : 's'}`;
-    if (save) save.disabled = !bulkMode || count === 0;
-    if (cancel) cancel.disabled = !bulkMode || count === 0;
+    const countLabel = `${count} fila${count === 1 ? '' : 's'} modificada${count === 1 ? '' : 's'}`;
+    if (countText && countText.textContent !== countLabel) countText.textContent = countLabel;
+    if (save) save.disabled = bulkSaving || !bulkMode || count === 0;
+    if (cancel) cancel.disabled = bulkSaving || !bulkMode || count === 0;
     if (toggle) {
       toggle.classList.toggle('fcc-btn--primary', bulkMode);
       toggle.classList.toggle('fcc-btn--soft', !bulkMode);
@@ -547,7 +553,7 @@
     }
   }
 
-  function markRowChange(row) {
+  function markRowChange(row, refresh = true) {
     updateTripTotalState(row);
     if (!row || !bulkMode) return;
     const id = row.dataset.fccRow || '';
@@ -556,16 +562,108 @@
     const baseline = rowBaselines.get(id) || comparableRowValues(rowValues(row));
     const changed = JSON.stringify(comparableRowValues(rowValues(row))) !== JSON.stringify(baseline);
     row.classList.toggle('is-bulk-dirty', changed);
-    updateBulkUi();
+    if (refresh) updateBulkUi();
   }
 
   function setBulkMode(active) {
     bulkMode = canEdit && !!active;
     document.body.classList.toggle('fcc-bulk-mode', bulkMode);
     if (bulkMode) {
-      document.querySelectorAll('[data-fcc-row]').forEach(markRowChange);
+      document.querySelectorAll('[data-fcc-row]').forEach((row) => markRowChange(row, false));
     }
     updateBulkUi();
+  }
+
+  function restoreDriverPayments(row, values) {
+    const fields = rowFields(row);
+    ['cond1', 'cond2'].forEach((driver) => {
+      fields[`${driver}_estado`].value = values[`${driver}_estado`];
+      setMoneyInputValue(fields[`${driver}_importe`], values[`${driver}_importe`], false);
+    });
+  }
+
+  function showClassificationPreview() {
+    const rows = dirtyRows().filter((row) => automaticDirections.has(row.dataset.fccRow));
+    const counts = { IDA: 0, RETORNO: 0 };
+    const detail = rows.map((row) => {
+      const direction = screenRowDirection(row);
+      const unit = row.closest('[data-fcc-unit]')?.querySelector('.fcc-unit-toggle strong')?.textContent;
+      const route = `${row.dataset.fccOrigen || '-'} → ${row.dataset.fccDestino || '-'}`;
+      const date = formatDateValue(row.dataset.fccDate);
+      const time = row.dataset.fccHora;
+      counts[direction] += 1;
+      return `<tr>
+        <td>${escapeHtml(unit || '-')}</td>
+        <td>${escapeHtml(date)}${time ? `<small>${escapeHtml(time)}</small>` : ''}</td>
+        <td>${escapeHtml(route)}</td>
+        <td><span class="fcc-roundtrip-badge">${direction}</span></td>
+      </tr>`;
+    }).join('');
+
+    const modal = document.getElementById('fccClassificationModal');
+    if (typeof modal?.showModal !== 'function') {
+      showNotice(rows.length
+        ? `${counts.IDA} IDA · ${counts.RETORNO} RETORNO. Revisa y pulsa Guardar cambios.`
+        : 'No hay viajes visibles con Ida/Vuelta pendiente y origen registrado.', true);
+      return;
+    }
+
+    modal.querySelector('[data-fcc-classification-ida]').textContent = counts.IDA.toLocaleString('es-PE');
+    modal.querySelector('[data-fcc-classification-return]').textContent = counts.RETORNO.toLocaleString('es-PE');
+    modal.querySelector('[data-fcc-classification-rows]').innerHTML = detail;
+    modal.querySelector('[data-fcc-classification-results]').hidden = rows.length === 0;
+    modal.querySelector('[data-fcc-classification-empty]').hidden = rows.length !== 0;
+    modal.querySelector('[data-fcc-classification-warning]').hidden = counts.RETORNO === 0;
+    if (!modal.open) modal.showModal();
+  }
+
+  function classifyByOrigin() {
+    if (document.querySelector('[data-fcc-save][aria-busy="true"]')) {
+      showNotice('Espera a que termine el guardado del viaje.', false);
+      return;
+    }
+    let classified = false;
+    const visibleRows = document.querySelectorAll('[data-fcc-unit]:not(.is-hidden) .collapse.show [data-fcc-origin-direction]:not([hidden])');
+    visibleRows.forEach((row) => {
+      const direction = row.dataset.fccOriginDirection;
+      const select = row.querySelector('[data-fcc-field="ida_vuelta"]');
+      const baseline = rowBaselines.get(row.dataset.fccRow);
+      if (!direction || !select || select.disabled || select.value !== 'PENDIENTE' || baseline?.ida_vuelta !== 'PENDIENTE') return;
+
+      automaticDirections.set(row.dataset.fccRow, comparableRowValues(rowValues(row)));
+      select.value = direction;
+      applyRoundTripState(row, true);
+      markRowChange(row, false);
+      classified = true;
+    });
+    if (classified) {
+      if (bulkMode) updateBulkUi();
+      else setBulkMode(true);
+      applyScreenFilters();
+    }
+    showClassificationPreview();
+  }
+
+  function bulkRowPayload(row) {
+    const values = rowValues(row);
+    if (!automaticDirections.has(values.id)) return values;
+
+    const baseline = rowBaselines.get(values.id);
+    const automaticValues = { ...baseline, ida_vuelta: values.ida_vuelta };
+    if (values.ida_vuelta === 'RETORNO') {
+      driverPaymentFields.forEach((field) => { automaticValues[field] = ''; });
+    }
+
+    const classification = {
+      origin: row.dataset.fccOrigen,
+      previous_direction: baseline.ida_vuelta,
+      payments: Object.fromEntries(driverPaymentFields.map((field) => [field, baseline[field]])),
+      direction_only: JSON.stringify(comparableRowValues(values)) === JSON.stringify(automaticValues)
+    };
+    const { id, expected_order_token, ida_vuelta } = values;
+    return classification.direction_only
+      ? { id, expected_order_token, ida_vuelta, classification }
+      : { ...values, classification };
   }
 
   function validateAndNormalizeRow(row) {
@@ -609,7 +707,7 @@
   }
 
   async function saveRow(button) {
-    if (!canEdit) return;
+    if (!canEdit || bulkMode || button.disabled) return;
     const row = button.closest('[data-fcc-row]');
     if (!row) return;
     const id = row.dataset.fccRow || '';
@@ -643,6 +741,7 @@
 
     const original = button.innerHTML;
     button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
     button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>';
 
     try {
@@ -664,34 +763,47 @@
       showNotice(err.message || 'No se pudo guardar.', false);
     } finally {
       button.disabled = false;
+      button.removeAttribute('aria-busy');
       button.innerHTML = original;
     }
   }
 
   async function saveBulkRows(button) {
-    if (!canEdit) return;
+    if (!canEdit || !bulkMode || bulkSaving) return;
     const rows = dirtyRows();
     if (!rows.length) {
       showNotice('No hay filas modificadas para guardar.', false);
       return;
     }
 
-    for (const row of rows) {
-      if (!validateAndNormalizeRow(row)) return;
-    }
+    const items = rows.map(bulkRowPayload);
+    if (rows.some((row, index) => !items[index].classification?.direction_only && !validateAndNormalizeRow(row))) return;
 
-    const items = rows.map(rowValues);
-    const ok = window.confirm(`Deseas actualizar ${items.length} registro${items.length === 1 ? '' : 's'} de estados, pagos, comentarios y observaciones?`);
+    const classified = items.filter((item) => item.classification);
+    const returnCount = classified.filter((item) => item.ida_vuelta === 'RETORNO').length;
+    const paymentWarning = returnCount > 0
+      ? '\nAl pasar un viaje a RETORNO se borran los importes y estados de pago de sus conductores.'
+      : '';
+    const message = classified.length
+      ? `¿Guardar ${items.length} cambios?\nClasificación por origen: ${classified.length - returnCount} IDA y ${returnCount} RETORNO.${paymentWarning}`
+      : `Deseas actualizar ${items.length} registro${items.length === 1 ? '' : 's'} de estados, pagos, comentarios y observaciones?`;
+    const ok = window.confirm(message);
     if (!ok) return;
 
     const fd = new FormData();
     fd.append('csrf', csrf);
     fd.append('action', 'bulk_update_driver_status');
+    fd.append('month', cfg.month || '');
     fd.append('items', JSON.stringify(items));
 
     const original = button?.innerHTML || '';
     const toggle = document.querySelector('[data-fcc-bulk-toggle]');
     const cancel = document.querySelector('[data-fcc-bulk-cancel]');
+    const classify = document.querySelector('[data-fcc-classify-origin]');
+    const units = document.querySelector('[data-fcc-units]');
+    bulkSaving = true;
+    if (units) units.inert = true;
+    if (classify) classify.disabled = true;
     if (button) {
       button.disabled = true;
       button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Guardando...';
@@ -712,9 +824,9 @@
       }
 
       const savedRows = Array.isArray(json.data?.rows) ? json.data.rows : items;
+      const rowsById = new Map(rows.map((row) => [row.dataset.fccRow, row]));
       savedRows.forEach((item) => {
-        const row = document.querySelector(`[data-fcc-row="${cssEscape(String(item.id || ''))}"]`);
-        applySavedRow(row, item);
+        applySavedRow(rowsById.get(String(item.id)), item);
       });
       applyScreenFilters();
       updateBulkUi();
@@ -722,6 +834,9 @@
     } catch (err) {
       showNotice(err.message || 'No se pudo guardar el lote.', false);
     } finally {
+      bulkSaving = false;
+      if (units) units.inert = false;
+      if (classify) classify.disabled = false;
       if (button) {
         button.innerHTML = original;
       }
@@ -772,6 +887,7 @@
 
     save?.addEventListener('click', () => saveBulkRows(save));
     cancel?.addEventListener('click', cancelBulkChanges);
+    document.querySelector('[data-fcc-classify-origin]')?.addEventListener('click', classifyByOrigin);
 
     document.querySelectorAll('[data-fcc-field]').forEach((field) => {
       const eventName = field.matches('select, input[type="checkbox"]') ? 'change' : 'input';
@@ -782,6 +898,11 @@
           syncPaymentState(field);
         }
         if (field.matches('[data-fcc-field="ida_vuelta"]')) {
+          const before = automaticDirections.get(row.dataset.fccRow);
+          if (before && row.dataset.fccRetorno === '1' && field.value !== 'RETORNO') {
+            restoreDriverPayments(row, before);
+          }
+          automaticDirections.delete(row.dataset.fccRow);
           applyRoundTripState(row, true);
           refreshDayAmountCoverage();
         }
@@ -1042,7 +1163,9 @@
   function rowMatchesDirectionFilter(row) {
     if (selectedScreenDirections.size === 0) return true;
     const id = compact(row?.dataset?.fccRow || '');
-    return id !== '' && id !== '0' && selectedScreenDirections.has(screenRowDirection(row));
+    if (id === '' || id === '0') return false;
+    return selectedScreenDirections.has(screenRowDirection(row))
+      || (selectedScreenDirections.has('PENDIENTE') && automaticDirections.has(id));
   }
 
   function updateDirectionFilterUi(filter) {
