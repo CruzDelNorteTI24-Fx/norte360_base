@@ -177,7 +177,8 @@ if ($fila['web_rol'] === 'Admin') {
 }
 
 $idUsuario = (int)$fila['id_usuario'];
-$stmtPermiso = $conn->prepare('SELECT id_modulo, vista_redirect FROM tb_permisos WHERE id_usuario = ?');
+$_SESSION['conta_bn_puede_importar'] = false;
+$stmtPermiso = $conn->prepare('SELECT id_modulo, vista_redirect, tipo_permiso FROM tb_permisos WHERE id_usuario = ?');
 
 if (!$stmtPermiso) {
     header('Location: none_permisos.php');
@@ -201,6 +202,10 @@ $vistas = [];
 while ($permiso = $resPermiso->fetch_assoc()) {
     $permisos[] = $permiso['id_modulo'];
     $vistas[] = $permiso['vista_redirect'];
+    if ((int)$permiso['id_modulo'] === 12 && $permiso['vista_redirect'] === 'conta-banco-nacion'
+        && $permiso['tipo_permiso'] === 'lectura/escritura') {
+        $_SESSION['conta_bn_puede_importar'] = true;
+    }
 }
 
 $_SESSION['permisos'] = $permisos;
@@ -262,6 +267,10 @@ foreach ($permisos as $index => $modulo) {
         header('Location: ../01_fcombustible/historial_combustible.php');
         exit();        
     } elseif ($modulo == 12) {
+        if ($vista === 'conta-banco-nacion') {
+            header('Location: ../01_contabilidad/bn_estado_cuenta.php');
+            exit();
+        }
         header('Location: ../index.php');
         exit();        
     } elseif ($modulo == 10) {

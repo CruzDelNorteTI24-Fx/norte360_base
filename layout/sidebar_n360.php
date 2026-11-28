@@ -34,6 +34,17 @@ function n360_puede_vista(string $vista): bool {
     return n360_is_admin() || in_array($vista, n360_vistas());
 }
 
+function n360_puede_vista_en_modulo(int $idModulo, string $vista): bool {
+    if (n360_is_admin()) return true;
+
+    $vistas = n360_vistas();
+    foreach (n360_permisos() as $index => $modulo) {
+        if ((int)$modulo === $idModulo && ($vistas[$index] ?? null) === $vista) return true;
+    }
+
+    return false;
+}
+
 function n360_puede_alguna_vista(array $vistas): bool {
     if (n360_is_admin()) return true;
 
@@ -62,6 +73,9 @@ function n360_puede_item(array $item): bool {
     }
 
     if (!empty($item['vista'])) {
+        if (!empty($item['vista_en_modulo'])) {
+            return n360_puede_vista_en_modulo((int)$item['modulo'], $item['vista']);
+        }
         return n360_puede_vista($item['vista']);
     }
 
@@ -513,6 +527,19 @@ function n360_menu_config(): array {
                                 'url' => '01_contabilidad/requerimientos_cotizaciones.php',
                                 'modulo' => 12,
                                 'vista' => 'conta-permrequerim'
+                            ],
+                        ],
+                    ],
+                    [
+                        'titulo' => 'Bancos',
+                        'items' => [
+                            [
+                                'titulo' => 'Banco de la Nación',
+                                'icono' => 'bi bi-bank',
+                                'url' => '01_contabilidad/bn_estado_cuenta.php',
+                                'modulo' => 12,
+                                'vista' => 'conta-banco-nacion',
+                                'vista_en_modulo' => true
                             ],
                         ],
                     ],
