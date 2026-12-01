@@ -12,6 +12,22 @@
         'Sr. Eddy': ['Sr. Eddy'],
         'Hermanos': ['Sr. Lucho', 'Sr. Beto', 'Dr. Wilbor', 'Sra. Nichi']
     };
+    const palette = {
+        heading: [27, 58, 86],
+        header: [34, 79, 114],
+        text: [30, 47, 65],
+        muted: [76, 94, 115],
+        border: [216, 228, 239],
+        stripe: [245, 249, 253],
+        total: [224, 238, 250],
+        pending: [254, 244, 226],
+        pendingText: [110, 69, 17]
+    };
+    const monthFormat = new Intl.DateTimeFormat('es-PE', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+    const generatedFormat = new Intl.DateTimeFormat('es-PE', {
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: 'America/Lima'
+    });
 
     function money(value) {
         return 'S/ ' + Number(value || 0).toLocaleString('es-PE', {
@@ -93,38 +109,49 @@
         }).filter(row => row.placas > 0);
     }
 
-    function nonMatchingRows(rows) {
-        return rows.filter(row => Number(row.placa_id || 0) <= 0);
+    function isNonMatchingRow(row) {
+        return !(Number(row.placa_id) > 0)
+            || (clean(row.tipo_vehiculo, 'Sin tipo').toLowerCase() === 'sin tipo'
+                && clean(row.dueno, 'No identificado').toLowerCase() === 'no identificado');
     }
 
-    function infoText(config) {
-        const filters = config.filters || {};
+    function filterDate(value) {
+        const date = clean(value);
+        return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.split('-').reverse().join('-') : date;
+    }
+
+    function filtersText(filters) {
         const pieces = [
-            `Periodo: ${clean(filters.desde)} al ${clean(filters.hasta)}`
+            `Fecha Inicio: ${filterDate(filters.desde)}`,
+            `Fecha Fin: ${filterDate(filters.hasta)}`
         ];
-        [['estacion', 'Estacion'], ['usuario', 'Usuario'], ['importacion', 'Importacion']].forEach(([key, label]) => {
+        [['estacion', 'Estación / proceso'], ['usuario', 'Usuario'], ['importacion', 'Importación']].forEach(([key, label]) => {
             if (filters[key] && filters[key] !== 'TODOS') pieces.push(`${label}: ${filters[key]}`);
         });
         if (filters.placa) pieces.push(`Placa: ${filters.placa}`);
-        if (filters.buscar) pieces.push(`Busqueda: ${filters.buscar}`);
         if (filters.factura) pieces.push(`Factura: ${filters.factura}`);
-        return pieces;
+        if (filters.buscar) pieces.push(`Búsqueda: ${filters.buscar}`);
+        return pieces.join(' | ');
     }
 
-    function drawReportContext(doc, y, width, config) {
+    function drawReportContext(doc, y, width, config, dateText) {
         const left = 12.7;
         const center = left + width / 2;
-        doc.setTextColor(0, 0, 0);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(...palette.muted);
+        doc.text(`Generado: ${dateText}`, center, y, {align: 'center'});
+        y += 4;
+        doc.setTextColor(...palette.heading);
         if (config.proveedor) {
             doc.setFont('helvetica', 'bold');
-            doc.setFontSize(8);
             const supplierLines = doc.splitTextToSize(`${clean(config.proveedor.nombre)} | RUC: ${clean(config.proveedor.ruc)}`, width);
             doc.text(supplierLines, center, y, {align: 'center'});
             y += supplierLines.length * 3.8;
         }
-        doc.setFont('helvetica', 'normal');
+        doc.setFont('helvetica', 'bold');
         doc.setFontSize(7.6);
-        const filterLines = doc.splitTextToSize(infoText(config).join(' | '), width);
+        const filterLines = doc.splitTextToSize(`Filtros aplicados: ${filtersText(config.filters || {})}`, width);
         doc.text(filterLines, center, y, {align: 'center'});
         return y + filterLines.length * 3.5 + 3;
     }
@@ -145,16 +172,17 @@
         const opts = options || {};
         const baseStyles = {
             font: 'helvetica',
-            fontSize: 7.2,
-            cellPadding: 1.2,
-            textColor: [0, 0, 0],
-            lineColor: [0, 0, 0],
-            lineWidth: 0.18,
+            fontSize: 7.6,
+            cellPadding: 1.45,
+            fillColor: [255, 255, 255],
+            textColor: palette.text,
+            lineColor: palette.border,
+            lineWidth: 0.14,
             overflow: 'linebreak',
             valign: 'middle'
         };
         const baseHeadStyles = {
-            fillColor: [35, 35, 35],
+            fillColor: palette.header,
             textColor: [255, 255, 255],
             fontStyle: 'bold',
             halign: 'center'
@@ -172,48 +200,62 @@
             theme: 'grid',
             styles: baseStyles,
             headStyles: baseHeadStyles,
-            footStyles: {fillColor: [235, 237, 239], textColor: [0, 0, 0], fontStyle: 'bold', lineWidth: 0.25, halign: 'right'},
-            alternateRowStyles: {fillColor: [246, 246, 246]},
+            footStyles: {fillColor: palette.total, textColor: palette.heading, fontStyle: 'bold', halign: 'right'},
+            alternateRowStyles: {fillColor: palette.stripe},
             willDrawPage: function (data) {
                 doc.setFont('helvetica', 'bold');
                 doc.setFontSize(10);
-                doc.setTextColor(0, 0, 0);
-                doc.text(title + (data.pageNumber > 1 ? ' (continuacion)' : ''), left, data.cursor.y - 4);
+                doc.setTextColor(...palette.heading);
+                doc.text(title + (data.pageNumber > 1 ? ' (continuación)' : ''), left, data.cursor.y - 4);
             }
         }, opts);
         tableOptions.styles = Object.assign({}, baseStyles, opts.styles || {});
         tableOptions.headStyles = Object.assign({}, baseHeadStyles, opts.headStyles || {});
-        tableOptions.alternateRowStyles = Object.assign({}, {fillColor: [246, 246, 246]}, opts.alternateRowStyles || {});
+        tableOptions.alternateRowStyles = Object.assign({}, {fillColor: palette.stripe}, opts.alternateRowStyles || {});
 
         doc.autoTable(tableOptions);
 
         return doc.lastAutoTable ? doc.lastAutoTable.finalY + 8 : startY + 16;
     }
 
-    function rowFillByOwner(data) {
-        const owner = data.row.raw && data.row.raw._owner;
-        const color = ownerColors[owner];
-        if (!color || data.section !== 'body') return;
-        data.cell.styles.fillColor = color;
+    function fillOwnerCell(data) {
+        if (data.section !== 'body' || data.column.dataKey !== 2) return;
+        const color = ownerColors[data.row.raw._owner];
+        if (color) data.cell.styles.fillColor = color;
     }
 
     function drawReconciliation(doc, y, report) {
         const {headers, moneyColumns, explanation, cells} = window.N360PeajesConciliacion;
         const amount = new Intl.NumberFormat('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
         const numericColumns = [1, 5, ...moneyColumns];
-        const body = report.filas.map(row => cells(row).map((value, index) => {
-            if (value == null) return '-';
-            if (moneyColumns.includes(index)) return amount.format(value);
-            return numericColumns.includes(index) ? num(value) : value;
-        }));
-        return autoTable(doc, 'Conciliación bancaria general del período', headers, body, y, {
+        const monthlyRows = report.filas.filter(row => row.tipo === 'mes' || row.tipo === 'total');
+        const monthHeaders = ['Mes', ...headers.slice(1)];
+        monthHeaders[5] = 'Mov. banco';
+        const body = monthlyRows.map(row => {
+            const values = cells(row);
+            if (row.tipo === 'mes') {
+                const month = monthFormat.format(new Date(row.fecha + '-01T00:00:00Z'));
+                values[0] = month[0].toLocaleUpperCase('es-PE') + month.slice(1);
+            }
+            return values.map((value, index) => {
+                if (value == null) return '-';
+                if (moneyColumns.includes(index)) return amount.format(value);
+                return numericColumns.includes(index) ? num(value) : value;
+            });
+        });
+        return autoTable(doc, 'Conciliación bancaria por mes', monthHeaders, body, y, {
             columnStyles: Object.fromEntries(numericColumns.map(index => [index, {halign: 'right'}])),
             didParseCell: data => {
-                if (data.section !== 'body' || report.filas[data.row.index].tipo === 'dia') return;
-                data.cell.styles.fontStyle = 'bold';
-                data.cell.styles.fillColor = [235, 237, 239];
+                if (data.section !== 'body') return;
+                const row = monthlyRows[data.row.index];
+                if (row.tipo === 'total') {
+                    Object.assign(data.cell.styles, {fontStyle: 'bold', fillColor: palette.total, textColor: palette.heading});
+                } else if (data.column.index === monthHeaders.length - 1 && row.cobertura !== 'completa') {
+                    Object.assign(data.cell.styles, {fillColor: palette.pending, textColor: palette.pendingText});
+                }
             },
-            foot: [[{content: 'Importes en soles. ' + explanation + ' Estados incluidos: ' + report.archivos.length,
+            foot: [[{content: 'Importes en soles. Los peajes cubiertos corresponden a fechas con estado de cuenta. '
+                + explanation + ' Estados incluidos: ' + report.archivos.length,
                 colSpan: headers.length, styles: {halign: 'left', fontStyle: 'normal'}}]]
         });
     }
@@ -238,6 +280,7 @@
             const pdfConfig = Object.assign({}, config.pdf || {}, {
                 orientation: 'portrait',
                 useCover: false,
+                dateText: generatedFormat.format(new Date()).replace(',', ''),
                 title: (config.pdf && config.pdf.title) || 'RESUMEN DE PEAJES POR PLACA',
                 secondTitle: (config.pdf && config.pdf.secondTitle) || 'Facturas y detraccion por unidad'
             });
@@ -245,12 +288,15 @@
             const doc = await window.N360PDF.createDocument(Object.assign({}, pdfConfig, {
                 content: function (pdf) {
                     const W = pdf.internal.pageSize.getWidth();
-                    let y = drawReportContext(pdf, 30.5, W - 25.4, config);
-                    if (config.conciliacion) y = drawReconciliation(pdf, y, config.conciliacion);
-                    if (!rows.length) return;
-                    const mainTotals = totals(rows);
+                    let y = drawReportContext(pdf, 30.5, W - 25.4, config, pdfConfig.dateText);
+                    const identified = [];
+                    const missing = [];
+                    for (const row of rows) {
+                        (isNonMatchingRow(row) ? missing : identified).push(row);
+                    }
+                    const mainTotals = totals(identified);
 
-                    const mainBody = rows.map(row => ({
+                    const mainBody = identified.map(row => ({
                         _owner: clean(row.dueno, 'No identificado'),
                         0: vehicle(row),
                         1: clean(row.tipo_vehiculo, 'Sin tipo'),
@@ -259,9 +305,13 @@
                         4: money(row.total),
                         5: money(row.detraccion)
                     }));
+                    if (!mainBody.length) {
+                        mainBody.push([{content: 'Sin placas identificadas para los filtros aplicados.', colSpan: 6,
+                            styles: {halign: 'center', textColor: palette.muted}}]);
+                    }
 
                     y = autoTable(pdf, 'Facturas y detracciones por placa', [
-                        'Placa / bus', 'Tipo', 'Dueno', 'Cant.', 'Total', 'Detraccion'
+                        'Placa / bus', 'Tipo', 'Dueño', 'Registros', 'Total', 'Detracción'
                     ], mainBody, y, {
                         columns: [
                             {dataKey: 0}, {dataKey: 1}, {dataKey: 2}, {dataKey: 3},
@@ -275,15 +325,17 @@
                             4: {cellWidth: 27, halign: 'right'},
                             5: {cellWidth: W - 25.4 - 159, halign: 'right'}
                         },
-                        foot: [[{content: 'TOTAL GENERAL', colSpan: 3, styles: {halign: 'left'}}, num(mainTotals.registros),
+                        foot: [[{content: 'TOTAL PLACAS IDENTIFICADAS', colSpan: 3, styles: {halign: 'left'}}, num(mainTotals.registros),
                             money(mainTotals.total), money(mainTotals.detraccion)]],
-                        didParseCell: rowFillByOwner
+                        didParseCell: fillOwnerCell
                     });
 
-                    const owners = aggregateByOwner(rows);
+                    if (config.conciliacion) y = drawReconciliation(pdf, y, config.conciliacion);
+
+                    const owners = aggregateByOwner(identified);
                     const ownerTotals = totals(owners);
-                    y = autoTable(pdf, 'Resumen por dueno', [
-                        'Dueno', 'Placas', 'Registros', 'Total', 'Detraccion'
+                    if (owners.length) y = autoTable(pdf, 'Resumen por dueño', [
+                        'Dueño', 'Placas', 'Registros', 'Total', 'Detracción'
                     ], owners.map(row => [
                         row.dueno,
                         num(row.placas),
@@ -297,14 +349,14 @@
                             3: {halign: 'right'},
                             4: {halign: 'right'}
                         },
-                        foot: [[{content: 'TOTAL DUENOS', styles: {halign: 'left'}}, num(ownerTotals.placas), num(ownerTotals.registros),
+                        foot: [[{content: 'TOTAL DUEÑOS', styles: {halign: 'left'}}, num(ownerTotals.placas), num(ownerTotals.registros),
                             money(ownerTotals.total), money(ownerTotals.detraccion)]]
                     });
 
-                    const groups = aggregateByGroup(rows);
+                    const groups = aggregateByGroup(identified);
                     const groupTotals = totals(groups);
-                    y = autoTable(pdf, 'Resumen por grupo operativo', [
-                        'Grupo', 'Placas', 'Registros', 'Total', 'Detraccion'
+                    if (groups.length) y = autoTable(pdf, 'Resumen por grupo operativo', [
+                        'Grupo', 'Placas', 'Registros', 'Total', 'Detracción'
                     ], groups.map(row => [
                         row.grupo,
                         num(row.placas),
@@ -322,11 +374,10 @@
                             money(groupTotals.total), money(groupTotals.detraccion)]]
                     });
 
-                    const missing = nonMatchingRows(rows);
                     if (missing.length) {
                         const missingTotals = totals(missing);
                         y = autoTable(pdf, 'Placas no coincidentes con maestro de flota', [
-                            'Placa', 'Registros', 'Total', 'Detraccion'
+                            'Placa', 'Registros', 'Total', 'Detracción'
                         ], missing.map(row => [
                             clean(row.placa),
                             num(row.registros),
