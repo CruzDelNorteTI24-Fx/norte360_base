@@ -8,10 +8,10 @@
 
     const checkbox = document.querySelector('[data-pje-conciliacion]');
     const dialog = document.querySelector('[data-pje-conciliacion-dialog]');
-    const headers = ['Período', 'Reg. peajes', 'Total peajes', 'Detracción', 'Peajes cubiertos',
-        'Mov. BN', 'Cargos BN', 'Abonos BN', 'Diferencia', 'Cobertura'];
-    const moneyColumns = [2, 3, 4, 6, 7, 8];
-    const explanation = 'La conciliación usa el rango general de fechas. Diferencia = peajes cubiertos - (abonos - cargos). La detracción se muestra por separado.';
+    const headers = ['Período', 'Reg. peajes', 'Total detracciones', 'Detracciones con cobertura',
+        'Mov. banco', 'Cargos BN', 'Abonos BN', 'Diferencia', 'Cobertura'];
+    const moneyColumns = [2, 3, 5, 6, 7];
+    const explanation = 'La conciliación usa el rango general de fechas. Diferencia = detracciones con cobertura - (abonos - cargos).';
     const monthFormat = new Intl.DateTimeFormat('es-PE', {month: 'long', year: 'numeric', timeZone: 'UTC'});
     const coverage = {completa: 'Completa', parcial: 'Parcial', sin_estado: 'Sin estado de cuenta'};
     let reconciliation;
@@ -25,7 +25,7 @@
         if (row.tipo === 'mes') {
             label = 'Subtotal ' + monthFormat.format(new Date(row.fecha + '-01T00:00:00Z'));
         }
-        return [label, row.registros, row.total, row.detraccion, row.total_cubierto,
+        return [label, row.registros, row.detraccion, row.detraccion_cubierta,
             row.movimientos, row.cargos, row.abonos, row.diferencia, coverage[row.cobertura]];
     }
 

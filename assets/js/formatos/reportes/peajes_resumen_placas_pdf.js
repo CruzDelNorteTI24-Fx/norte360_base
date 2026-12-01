@@ -13,15 +13,12 @@
         'Hermanos': ['Sr. Lucho', 'Sr. Beto', 'Dr. Wilbor', 'Sra. Nichi']
     };
     const palette = {
-        heading: [27, 58, 86],
-        header: [34, 79, 114],
-        text: [30, 47, 65],
-        muted: [76, 94, 115],
+        header: [44, 62, 80],
+        text: [0, 0, 0],
         border: [216, 228, 239],
         stripe: [245, 249, 253],
         total: [224, 238, 250],
-        pending: [254, 244, 226],
-        pendingText: [110, 69, 17]
+        pending: [254, 244, 226]
     };
     const monthFormat = new Intl.DateTimeFormat('es-PE', {month: 'long', year: 'numeric', timeZone: 'UTC'});
     const generatedFormat = new Intl.DateTimeFormat('es-PE', {
@@ -139,10 +136,9 @@
         const center = left + width / 2;
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
-        doc.setTextColor(...palette.muted);
+        doc.setTextColor(...palette.text);
         doc.text(`Generado: ${dateText}`, center, y, {align: 'center'});
         y += 4;
-        doc.setTextColor(...palette.heading);
         if (config.proveedor) {
             doc.setFont('helvetica', 'bold');
             const supplierLines = doc.splitTextToSize(`${clean(config.proveedor.nombre)} | RUC: ${clean(config.proveedor.ruc)}`, width);
@@ -200,12 +196,12 @@
             theme: 'grid',
             styles: baseStyles,
             headStyles: baseHeadStyles,
-            footStyles: {fillColor: palette.total, textColor: palette.heading, fontStyle: 'bold', halign: 'right'},
+            footStyles: {fillColor: palette.total, textColor: palette.text, fontStyle: 'bold', halign: 'right'},
             alternateRowStyles: {fillColor: palette.stripe},
             willDrawPage: function (data) {
                 doc.setFont('helvetica', 'bold');
                 doc.setFontSize(10);
-                doc.setTextColor(...palette.heading);
+                doc.setTextColor(...palette.text);
                 doc.text(title + (data.pageNumber > 1 ? ' (continuación)' : ''), left, data.cursor.y - 4);
             }
         }, opts);
@@ -227,10 +223,9 @@
     function drawReconciliation(doc, y, report) {
         const {headers, moneyColumns, explanation, cells} = window.N360PeajesConciliacion;
         const amount = new Intl.NumberFormat('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-        const numericColumns = [1, 5, ...moneyColumns];
+        const numericColumns = [1, 4, ...moneyColumns];
         const monthlyRows = report.filas.filter(row => row.tipo === 'mes' || row.tipo === 'total');
         const monthHeaders = ['Mes', ...headers.slice(1)];
-        monthHeaders[5] = 'Mov. banco';
         const body = monthlyRows.map(row => {
             const values = cells(row);
             if (row.tipo === 'mes') {
@@ -249,12 +244,12 @@
                 if (data.section !== 'body') return;
                 const row = monthlyRows[data.row.index];
                 if (row.tipo === 'total') {
-                    Object.assign(data.cell.styles, {fontStyle: 'bold', fillColor: palette.total, textColor: palette.heading});
+                    Object.assign(data.cell.styles, {fontStyle: 'bold', fillColor: palette.total});
                 } else if (data.column.index === monthHeaders.length - 1 && row.cobertura !== 'completa') {
-                    Object.assign(data.cell.styles, {fillColor: palette.pending, textColor: palette.pendingText});
+                    data.cell.styles.fillColor = palette.pending;
                 }
             },
-            foot: [[{content: 'Importes en soles. Los peajes cubiertos corresponden a fechas con estado de cuenta. '
+            foot: [[{content: 'Importes en soles. Las detracciones con cobertura corresponden a fechas con estado de cuenta. '
                 + explanation + ' Estados incluidos: ' + report.archivos.length,
                 colSpan: headers.length, styles: {halign: 'left', fontStyle: 'normal'}}]]
         });
@@ -307,7 +302,7 @@
                     }));
                     if (!mainBody.length) {
                         mainBody.push([{content: 'Sin placas identificadas para los filtros aplicados.', colSpan: 6,
-                            styles: {halign: 'center', textColor: palette.muted}}]);
+                            styles: {halign: 'center'}}]);
                     }
 
                     y = autoTable(pdf, 'Facturas y detracciones por placa', [

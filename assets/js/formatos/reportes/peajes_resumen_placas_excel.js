@@ -80,7 +80,7 @@
                 return value.replace(/[-.]/g, '').length <= 15 ? Number(value) : value;
             }));
             addSheet(workbook, 'Conciliación bancaria', [headers, ...reconciliationRows],
-                [28, 14, 19, 19, 19, 12, 19, 19, 19, 24], moneyColumns);
+                [28, 14, 22, 27, 14, 19, 19, 19, 24], moneyColumns);
         }
         const range = `${text(filters.desde)}_${text(filters.hasta)}`.replace(/[^0-9_-]/g, '');
         const scope = supplier ? String(supplier.ruc).replace(/[^0-9]/g, '') : 'general';
