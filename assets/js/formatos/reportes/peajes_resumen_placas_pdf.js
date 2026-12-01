@@ -15,7 +15,7 @@
     const palette = {
         header: [44, 62, 80],
         text: [0, 0, 0],
-        border: [216, 228, 239],
+        border: [130, 144, 158],
         stripe: [245, 249, 253],
         total: [224, 238, 250],
         pending: [254, 244, 226]
@@ -214,10 +214,10 @@
         return doc.lastAutoTable ? doc.lastAutoTable.finalY + 8 : startY + 16;
     }
 
-    function fillOwnerCell(data) {
-        if (data.section !== 'body' || data.column.dataKey !== 2) return;
-        const color = ownerColors[data.row.raw._owner];
-        if (color) data.cell.styles.fillColor = color;
+    function fillOwnerRow(data) {
+        if (data.section !== 'body') return;
+        const owner = data.row.raw._owner;
+        if (Object.hasOwn(ownerColors, owner)) data.cell.styles.fillColor = ownerColors[owner];
     }
 
     function drawReconciliation(doc, y, report) {
@@ -322,7 +322,7 @@
                         },
                         foot: [[{content: 'TOTAL PLACAS IDENTIFICADAS', colSpan: 3, styles: {halign: 'left'}}, num(mainTotals.registros),
                             money(mainTotals.total), money(mainTotals.detraccion)]],
-                        didParseCell: fillOwnerCell
+                        didParseCell: fillOwnerRow
                     });
 
                     if (config.conciliacion) y = drawReconciliation(pdf, y, config.conciliacion);
