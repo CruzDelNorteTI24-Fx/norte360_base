@@ -19,6 +19,10 @@
         stripe: [245, 249, 253],
         total: [224, 238, 250]
     };
+    const reconciliationHeaderColors = {
+        Peajes: [191, 191, 191],
+        'Banco de la Nación': [91, 155, 213]
+    };
     const monthFormat = new Intl.DateTimeFormat('es-PE', {month: 'long', year: 'numeric', timeZone: 'UTC'});
     const generatedFormat = new Intl.DateTimeFormat('es-PE', {
         day: '2-digit', month: '2-digit', year: 'numeric',
@@ -226,6 +230,11 @@
         const numericColumns = [1, 3, ...moneyColumns];
         const monthlyRows = report.filas.filter(row => row.tipo === 'mes' || row.tipo === 'total');
         const groupHead = [{content: 'Mes', rowSpan: 2}, ...groups.map(({label, span}) => ({content: label, colSpan: span}))];
+        const columnColors = groups.flatMap(({label, span}) => Array(span).fill(reconciliationHeaderColors[label]));
+        const columnHead = headers.slice(1).map((content, index) => {
+            const fillColor = columnColors[index];
+            return fillColor ? {content, styles: {fillColor, textColor: palette.text}} : content;
+        });
         const body = monthlyRows.map(row => {
             const values = cells(row);
             if (row.tipo === 'mes') {
@@ -234,12 +243,12 @@
             }
             return values.map((value, index) => {
                 if (value == null) return '-';
-                if (moneyColumns.includes(index)) return amount.format(value);
+                if (moneyColumns.includes(index)) return 'S/ ' + amount.format(value);
                 return numericColumns.includes(index) ? num(value) : value;
             });
         });
         return autoTable(doc, 'Conciliación bancaria por mes', headers, body, y, {
-            head: [groupHead, headers.slice(1)],
+            head: [groupHead, columnHead],
             columnStyles: Object.fromEntries(numericColumns.map(index => [index, {halign: 'right'}])),
             didParseCell: data => {
                 if (data.section === 'body' && monthlyRows[data.row.index]?.tipo === 'total') {
@@ -289,9 +298,9 @@
 
                     const mainBody = identified.map(row => ({
                         _owner: clean(row.dueno, 'No identificado'),
-                        0: vehicle(row),
-                        1: clean(row.tipo_vehiculo, 'Sin tipo'),
-                        2: clean(row.dueno, 'No identificado'),
+                        0: clean(row.tipo_vehiculo, 'Sin tipo'),
+                        1: clean(row.dueno, 'No identificado'),
+                        2: vehicle(row),
                         3: num(row.registros),
                         4: money(row.total),
                         5: money(row.detraccion)
@@ -302,16 +311,16 @@
                     }
 
                     y = autoTable(pdf, 'Facturas y detracciones por placa', [
-                        'Placa / bus', 'Tipo', 'Dueño', 'Registros', 'Total', 'Detracción'
+                        'Tipo', 'Dueño', 'Placa / bus', 'Registros', 'Total', 'Detracción'
                     ], mainBody, y, {
                         columns: [
                             {dataKey: 0}, {dataKey: 1}, {dataKey: 2}, {dataKey: 3},
                             {dataKey: 4}, {dataKey: 5}
                         ],
                         columnStyles: {
-                            0: {cellWidth: 54},
-                            1: {cellWidth: 30},
-                            2: {cellWidth: 33},
+                            0: {cellWidth: 30},
+                            1: {cellWidth: 33},
+                            2: {cellWidth: 54},
                             3: {cellWidth: 15, halign: 'right'},
                             4: {cellWidth: 27, halign: 'right'},
                             5: {cellWidth: W - 25.4 - 159, halign: 'right'}
@@ -327,13 +336,14 @@
                     const ownerTotals = totals(owners);
                     if (owners.length) y = autoTable(pdf, 'Resumen por dueño', [
                         'Dueño', 'Placas', 'Registros', 'Total', 'Detracción'
-                    ], owners.map(row => [
-                        row.dueno,
-                        num(row.placas),
-                        num(row.registros),
-                        money(row.total),
-                        money(row.detraccion)
-                    ]), y, {
+                    ], owners.map(row => ({
+                        _owner: row.dueno,
+                        0: row.dueno,
+                        1: num(row.placas),
+                        2: num(row.registros),
+                        3: money(row.total),
+                        4: money(row.detraccion)
+                    })), y, {
                         columnStyles: {
                             1: {halign: 'right'},
                             2: {halign: 'right'},
@@ -341,7 +351,8 @@
                             4: {halign: 'right'}
                         },
                         foot: [[{content: 'TOTAL DUEÑOS', styles: {halign: 'left'}}, num(ownerTotals.placas), num(ownerTotals.registros),
-                            money(ownerTotals.total), money(ownerTotals.detraccion)]]
+                            money(ownerTotals.total), money(ownerTotals.detraccion)]],
+                        didParseCell: fillOwnerRow
                     });
 
                     const groups = aggregateByGroup(identified);
