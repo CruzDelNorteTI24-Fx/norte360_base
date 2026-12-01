@@ -74,6 +74,7 @@ try {
     $reportError = 'No se pudo cargar la configuracion del reporte por proveedor.';
 }
 $canManageReports = pje_is_admin();
+$canConciliar = (int)($_SESSION['id_usuario'] ?? 0) > 0 && n360_puede_vista_en_modulo(12, 'conta-banco-nacion');
 if ($canManageReports && empty($_SESSION['pje_report_csrf'])) {
     $_SESSION['pje_report_csrf'] = bin2hex(random_bytes(32));
 }
@@ -113,6 +114,12 @@ if ($canManageReports && empty($_SESSION['pje_report_csrf'])) {
                 </div>
             </div>
             <div class="stock-hero-actions pje-hero__actions">
+                <?php if ($canConciliar): ?>
+                <label class="stock-btn stock-btn--soft">
+                    <input type="checkbox" class="form-check-input m-0" data-pje-conciliacion>
+                    Conciliar con saldo Bancarios
+                </label>
+                <?php endif; ?>
                 <button class="stock-btn stock-btn--primary" type="button" data-pje-summary-pdf>
                     <i class="bi bi-file-earmark-pdf"></i> Descargar PDF
                 </button>
@@ -124,6 +131,23 @@ if ($canManageReports && empty($_SESSION['pje_report_csrf'])) {
                 </a>
             </div>
         </section>
+
+        <?php if ($canConciliar): ?>
+        <dialog class="p-3 border-0 rounded-3 shadow" data-pje-conciliacion-dialog aria-labelledby="pje-conciliacion-title">
+            <form method="dialog" class="d-grid gap-3">
+                <h2 class="h5 m-0" id="pje-conciliacion-title">Estados de cuenta superpuestos</h2>
+                <div class="alert alert-warning mb-0" data-pje-conciliacion-aviso role="alert" hidden></div>
+                <fieldset>
+                    <legend class="fs-6">Elige los archivos que se usarán para conciliar el período.</legend>
+                    <div class="overflow-auto border rounded p-2" style="max-height: 45vh" data-pje-conciliacion-archivos></div>
+                </fieldset>
+                <div class="d-flex flex-wrap justify-content-end gap-2">
+                    <button class="stock-btn stock-btn--soft" value="cancelar">Cancelar</button>
+                    <button class="stock-btn stock-btn--primary" value="continuar">Continuar</button>
+                </div>
+            </form>
+        </dialog>
+        <?php endif; ?>
 
         <?php if ($pageError !== ''): ?>
             <div class="stock-alert stock-alert--danger">
@@ -408,9 +432,10 @@ window.N360_PEAJES_PROVEEDOR = {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <script src="<?= pje_h(n360_asset('assets/js/formatos/plantillas/n360_pdf_a4.js')) ?>"></script>
-<script src="<?= pje_h(n360_asset('assets/js/formatos/reportes/peajes_resumen_placas_pdf.js')) ?>&amp;pje=pdf-solid-3"></script>
+<script src="<?= pje_h(n360_asset('assets/js/formatos/reportes/peajes_resumen_placas_pdf.js')) ?>&amp;pje=conciliacion-1"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="<?= pje_h(n360_asset('assets/js/formatos/reportes/peajes_resumen_placas_excel.js')) ?>&amp;pje=report-excel-2"></script>
+<script src="<?= pje_h(n360_asset('assets/js/formatos/reportes/peajes_resumen_placas_excel.js')) ?>&amp;pje=conciliacion-1"></script>
+<script src="<?= pje_h(n360_asset('assets/js/peajes_conciliacion.js')) ?>&amp;pje=conciliacion-1"></script>
 <script src="<?= pje_h(n360_asset('assets/js/peajes_reporte_placas.js')) ?>&amp;pje=report-excel-2"></script>
 <script src="<?= pje_h(n360_asset('assets/js/header_n360.js')) ?>"></script>
 <script src="<?= pje_h(n360_asset('assets/js/sidebar_n360.js')) ?>"></script>

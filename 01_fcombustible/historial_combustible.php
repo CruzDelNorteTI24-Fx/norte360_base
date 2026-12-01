@@ -1259,6 +1259,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
                                 <th scope="col">Producto</th>
                                 <th scope="col" data-comb-resumen-clasificacion-col hidden>Clasificación</th>
                                 <th scope="col">Und.</th>
+                                <th scope="col" class="stock-num">Movimientos</th>
                                 <th scope="col" class="stock-num">Cantidad</th>
                                 <th scope="col" class="stock-num">Importe (S/)</th>
                             </tr>
@@ -1515,7 +1516,7 @@ window.N360_NOTA_PDF_CONFIG = {
 <script src="<?= n360_asset('assets/js/formatos/notas/n360_nota_abastecimiento.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/nota_pdf_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/combustible_apuntes_n360.js?apuntes=2') ?>"></script>
-<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1') ?>"></script>
+<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1') ?>"></script>
 <script src="<?= n360_asset('assets/js/sidebar_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/header_n360.js') ?>"></script>
 </body>

@@ -1,8 +1,6 @@
 (function (window, document) {
     'use strict';
 
-    const config = window.N360_PEAJES_RESUMEN || {};
-    const button = document.querySelector('[data-pje-summary-pdf]');
     const ownerColors = {
         'Sr. Lucho': [255, 240, 193],
         'Dr. Wilbor': [255, 255, 255],
@@ -199,6 +197,27 @@
         data.cell.styles.fillColor = color;
     }
 
+    function drawReconciliation(doc, y, report) {
+        const {headers, moneyColumns, explanation, cells} = window.N360PeajesConciliacion;
+        const amount = new Intl.NumberFormat('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const numericColumns = [1, 5, ...moneyColumns];
+        const body = report.filas.map(row => cells(row).map((value, index) => {
+            if (value == null) return '-';
+            if (moneyColumns.includes(index)) return amount.format(value);
+            return numericColumns.includes(index) ? num(value) : value;
+        }));
+        return autoTable(doc, 'Conciliación bancaria general del período', headers, body, y, {
+            columnStyles: Object.fromEntries(numericColumns.map(index => [index, {halign: 'right'}])),
+            didParseCell: data => {
+                if (data.section !== 'body' || report.filas[data.row.index].tipo === 'dia') return;
+                data.cell.styles.fontStyle = 'bold';
+                data.cell.styles.fillColor = [235, 237, 239];
+            },
+            foot: [[{content: 'Importes en soles. ' + explanation + ' Estados incluidos: ' + report.archivos.length,
+                colSpan: headers.length, styles: {halign: 'left', fontStyle: 'normal'}}]]
+        });
+    }
+
     async function exportPdf(config, button) {
 
         try {
@@ -210,7 +229,7 @@
             }
 
             const rows = Array.isArray(config.rows) ? config.rows : [];
-            if (!rows.length) {
+            if (!rows.length && !config.conciliacion) {
                 notify('warning', 'No hay datos para exportar con los filtros actuales.');
                 return;
             }
@@ -227,6 +246,8 @@
                 content: function (pdf) {
                     const W = pdf.internal.pageSize.getWidth();
                     let y = drawReportContext(pdf, 30.5, W - 25.4, config);
+                    if (config.conciliacion) y = drawReconciliation(pdf, y, config.conciliacion);
+                    if (!rows.length) return;
                     const mainTotals = totals(rows);
 
                     const mainBody = rows.map(row => ({
@@ -328,11 +349,6 @@
         }
     }
 
-    if (button) {
-        button.addEventListener('click', function () {
-            if (!button.disabled) exportPdf(config, button);
-        });
-    }
     window.N360PeajesPDF = {export: exportPdf,
         summaries: function (rows) { return {duenos: aggregateByOwner(rows), grupos: aggregateByGroup(rows)}; }};
 })(window, document);

@@ -44,15 +44,35 @@ try {
         }
     }
     $action = $method === 'POST' ? 'save' : (string)($_GET['action'] ?? 'report');
-    if (!in_array($action, ['report', 'config', 'suppliers', 'save'], true)) {
+    if (!in_array($action, ['report', 'config', 'suppliers', 'save', 'conciliacion'], true)) {
         throw new InvalidArgumentException('Accion no valida.');
     }
     if ($action === 'config' && !pje_is_admin()) {
         pje_report_response(403, ['ok' => false, 'message' => 'Solo un administrador puede gestionar las placas.']);
     }
+    if ($action === 'conciliacion') {
+        define('N360_LAYOUT', true);
+        require_once __DIR__ . '/../layout/sidebar_n360.php';
+        if ((int)($_SESSION['id_usuario'] ?? 0) <= 0 || !n360_puede_vista_en_modulo(12, 'conta-banco-nacion')) {
+            pje_report_response(403, ['ok' => false, 'message' => 'La conciliación requiere acceso a Banco de la Nación.']);
+        }
+        require_once __DIR__ . '/lib/peajes_conciliacion.php';
+        $desde = $_GET['desde'] ?? '';
+        $hasta = $_GET['hasta'] ?? '';
+        if (!n360_bn_grid_value('fecha', $desde) || !n360_bn_grid_value('fecha', $hasta) || $desde > $hasta) {
+            throw new InvalidArgumentException('Elige un rango de fechas válido para la conciliación.');
+        }
+        $alcance = $_GET['alcance'] ?? null;
+        if ($alcance !== null && (!is_string($alcance) || !preg_match('/^[a-f0-9]{64}$/D', $alcance))) {
+            throw new InvalidArgumentException('La selección de estados de cuenta no es válida.');
+        }
+        $elegidos = filter_var((array)($_GET['incluir'] ?? []), FILTER_VALIDATE_INT,
+            ['flags' => FILTER_REQUIRE_ARRAY, 'options' => ['min_range' => 1]]);
+        session_write_close();
+    }
     $id = filter_var($body['proveedor'] ?? $_GET['proveedor'] ?? 0, FILTER_VALIDATE_INT,
         ['options' => ['min_range' => 1]]);
-    if ($action !== 'suppliers' && $id === false) {
+    if (!in_array($action, ['suppliers', 'conciliacion'], true) && $id === false) {
         throw new InvalidArgumentException('Selecciona un proveedor.');
     }
     define('ACCESS_GRANTED', true);
@@ -73,8 +93,11 @@ try {
     } else {
         $conn->begin_transaction(MYSQLI_TRANS_START_READ_ONLY);
         try {
-            $data = $action === 'config' ? pje_report_configuration($conn, $id)
-                : pje_report_data($conn, pje_current_filters(), $id);
+            $data = match ($action) {
+                'config' => pje_report_configuration($conn, $id),
+                'conciliacion' => pje_conciliacion_datos($conn, [$desde, $hasta], array_filter($elegidos), $alcance),
+                default => pje_report_data($conn, pje_current_filters(), $id),
+            };
             $conn->commit();
         } catch (Throwable $e) {
             $conn->rollback();
@@ -88,6 +111,13 @@ try {
 } catch (Throwable $e) {
     if ($e->getCode() === 409) {
         pje_report_response(409, ['ok' => false, 'message' => $e->getMessage()]);
+    }
+    if (($action ?? '') === 'conciliacion') {
+        if ($e instanceof mysqli_sql_exception && $e->getCode() === 1146) {
+            pje_report_response(409, ['ok' => false, 'message' => 'La conciliación requiere las tablas de estados de cuenta del Banco de la Nación.']);
+        }
+        error_log('[Norte360 conciliación de Peajes] ' . get_class($e) . ' (' . $e->getCode() . ')');
+        pje_report_response(500, ['ok' => false, 'message' => 'No se pudo consultar la conciliación bancaria.']);
     }
     error_log('Peajes reporte por proveedor: ' . $e->getMessage());
     pje_report_response(500, ['ok' => false, 'message' => 'No se pudo procesar el reporte. Verifica la configuracion de Peajes.']);

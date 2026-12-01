@@ -1,7 +1,5 @@
 (function (window, document) {
     'use strict';
-    const general = window.N360_PEAJES_RESUMEN || {};
-    const button = document.querySelector('[data-pje-summary-excel]');
     const moneyFormat = '"S/ "#,##0.00';
     const text = (value, fallback) => String(value == null ? '' : value).trim() || fallback || '-';
     const number = value => Number.isFinite(Number(value)) ? Number(value) : 0;
@@ -26,7 +24,7 @@
             throw new Error('No se cargo el generador de Excel. Recarga la pagina.');
         }
         const rows = Array.isArray(report.rows) ? report.rows : [];
-        if (!rows.length) throw new Error('No hay datos para exportar con los filtros actuales.');
+        if (!rows.length && !report.conciliacion) throw new Error('No hay datos para exportar con los filtros actuales.');
         const filters = report.filters || {};
         const kpis = report.kpis || {};
         const supplier = report.proveedor;
@@ -48,6 +46,14 @@
             ['No coinciden', rows.filter(row => number(row.placa_id) <= 0).length],
             ['Total', number(kpis.total)], ['Detraccion', number(kpis.detraccion)]
         ];
+        if (report.conciliacion) {
+            summaryRows.push([], ['Conciliación bancaria', 'General del período'],
+                ['Cálculo', window.N360PeajesConciliacion.explanation],
+                ['Estados de cuenta', report.conciliacion.archivos.length]);
+            for (const archivo of report.conciliacion.archivos) {
+                summaryRows.push([archivo.periodo_desde + ' a ' + archivo.periodo_hasta, archivo.archivo_nombre]);
+            }
+        }
         const summary = window.XLSX.utils.aoa_to_sheet(summaryRows);
         summary['!cols'] = [{wch: 30}, {wch: 85}];
         summary.B18.z = moneyFormat;
@@ -67,21 +73,19 @@
                 ...items.map(item => [text(item[key]), number(item.placas), number(item.registros),
                     number(item.facturas), number(item.total), number(item.detraccion)])
             ], [28, 12, 12, 20, 18, 18], [4, 5]));
+        if (report.conciliacion) {
+            const {headers, moneyColumns, cells} = window.N360PeajesConciliacion;
+            const reconciliationRows = report.conciliacion.filas.map(row => cells(row).map((value, index) => {
+                if (value === null || !moneyColumns.includes(index)) return value;
+                return value.replace(/[-.]/g, '').length <= 15 ? Number(value) : value;
+            }));
+            addSheet(workbook, 'Conciliación bancaria', [headers, ...reconciliationRows],
+                [28, 14, 19, 19, 19, 12, 19, 19, 19, 24], moneyColumns);
+        }
         const range = `${text(filters.desde)}_${text(filters.hasta)}`.replace(/[^0-9_-]/g, '');
         const scope = supplier ? String(supplier.ruc).replace(/[^0-9]/g, '') : 'general';
         window.XLSX.writeFile(workbook, `peajes_placas_${scope}_${range}.xlsx`, {compression: true});
     }
 
-    if (button) button.addEventListener('click', function () {
-        if (button.disabled) return;
-        button.disabled = true;
-        try {
-            exportExcel(general);
-        } catch (error) {
-            if (window.N360Loader && typeof window.N360Loader.toast === 'function') {
-                window.N360Loader.toast('danger', error.message);
-            } else window.alert(error.message);
-        } finally { button.disabled = false; }
-    });
     window.N360PeajesExcel = {export: exportExcel};
 })(window, document);

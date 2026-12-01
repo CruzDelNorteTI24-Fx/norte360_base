@@ -175,7 +175,7 @@ function n360_bn_consolidation(mysqli $conn, array $period, array $chosen): arra
     )->fetch_all(MYSQLI_ASSOC);
     $overlaps = n360_bn_overlaps($archives, $period);
     $chosenKeys = array_fill_keys($chosen, true);
-    $selected = $included = $options = [];
+    $selected = $included = $includedArchives = $options = [];
     foreach ($archives as $archive) {
         $id = (int)$archive['id'];
         if (isset($overlaps[$id])) {
@@ -186,9 +186,11 @@ function n360_bn_consolidation(mysqli $conn, array $period, array $chosen): arra
             $selected[] = $archive;
         }
         $included[] = $id;
+        $includedArchives[] = $archive;
     }
     return [
         'included' => $included, 'options' => $options, 'selected' => array_column($selected, 'id'),
+        'includedArchives' => $includedArchives,
         'selectedOverlap' => n360_bn_overlaps($selected, $period) !== [],
     ];
 }

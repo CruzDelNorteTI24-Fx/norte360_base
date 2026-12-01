@@ -233,8 +233,10 @@
     const formatoCantidad = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
     const formatoImporte = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
     const formatoImportePdf = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const formatoMovimientos = new Intl.NumberFormat('es-PE');
     const formatoMes = new Intl.DateTimeFormat('es-PE', { month: 'long', year: 'numeric', timeZone: 'UTC' });
     const fechaResumen = (iso) => iso ? iso.split('-').reverse().join('/') : 'Sin emisión';
+    const textoMovimientos = (cantidad) => `${formatoMovimientos.format(cantidad)} ${cantidad === 1 ? 'movimiento' : 'movimientos'}`;
     const totalesResumen = (grupo, formatoMonto = formatoImporte) => [
         formatoCantidad.format(grupo.cantidad / 1000),
         formatoMonto.format(grupo.monto / 10000)
@@ -264,6 +266,7 @@
                 grifo: clean(cells[4].textContent),
                 placa: clean(cells[7].textContent),
                 observacion: getCellExportText(cells[13]),
+                numeroMovimientos: 1,
                 // Los enteros conservan los decimales de las columnas MySQL al sumar.
                 cantidad: Math.round(Number(cantidad) * 1000),
                 monto: Math.round(Number(monto) * 10000)
@@ -274,6 +277,7 @@
         || Number(a.productoId) - Number(b.productoId) || a.tipo.localeCompare(b.tipo);
 
     const acumularTotales = (destino, origen) => {
+        destino.numeroMovimientos += origen.numeroMovimientos;
         destino.cantidad += origen.cantidad;
         destino.monto += origen.monto;
     };
@@ -282,7 +286,7 @@
         const grupos = new Map();
         movimientos.forEach((mov) => {
             const key = JSON.stringify([mov.fechaEmision, mov.productoId, mov.tipo, porClasificacion ? mov.clasificacion : '']);
-            if (!grupos.has(key)) grupos.set(key, { ...mov, cantidad: 0, monto: 0, movimientos: [] });
+            if (!grupos.has(key)) grupos.set(key, { ...mov, numeroMovimientos: 0, cantidad: 0, monto: 0, movimientos: [] });
             const grupo = grupos.get(key);
             acumularTotales(grupo, mov);
             grupo.movimientos.push(mov);
@@ -299,12 +303,16 @@
             const { productoId, producto, unidad, tipo, clasificacion } = grupo;
             const clave = JSON.stringify([productoId, unidad, tipo]);
             if (!totales.has(clave)) {
-                totales.set(clave, { productoId, producto, unidad, tipo, cantidad: 0, monto: 0, categorias: new Map() });
+                totales.set(clave, {
+                    productoId, producto, unidad, tipo, numeroMovimientos: 0, cantidad: 0, monto: 0, categorias: new Map()
+                });
             }
             const total = totales.get(clave);
             acumularTotales(total, grupo);
             if (porClasificacion) {
-                if (!total.categorias.has(clasificacion)) total.categorias.set(clasificacion, { cantidad: 0, monto: 0 });
+                if (!total.categorias.has(clasificacion)) {
+                    total.categorias.set(clasificacion, { numeroMovimientos: 0, cantidad: 0, monto: 0 });
+                }
                 acumularTotales(total.categorias.get(clasificacion), grupo);
             }
         }
@@ -365,6 +373,7 @@
         grupo.producto,
         ...(porClasificacion ? [grupo.clasificacion || 'Todas las seleccionadas'] : []),
         grupo.unidad,
+        formatoMovimientos.format(grupo.numeroMovimientos),
         ...totalesResumen(grupo, formatoMonto)
     ];
 
@@ -403,7 +412,7 @@
                 const filasResumen = filasResumenMensual(secciones);
                 const columnasResumen = ['Fecha de emisión', 'Tipo', 'Producto'];
                 if (contexto.porClasificacion) columnasResumen.push('Clasificación');
-                columnasResumen.push('Und.', 'Cantidad', 'Importe (S/)');
+                columnasResumen.push('Und.', 'Movimientos', 'Cantidad', 'Importe (S/)');
                 const numeroColumnas = columnasResumen.length;
                 const estilosResumen = {
                     mes: { fillColor: [224, 235, 245], fontStyle: 'bold' },
@@ -419,6 +428,7 @@
                         ? [texto, tipoResumen[grupo.tipo], ...celdasResumen(grupo, contexto.porClasificacion, formatoImportePdf)]
                         : [{ content: texto, colSpan: numeroColumnas }]),
                     columnStyles: {
+                        [numeroColumnas - 3]: { halign: 'right' },
                         [numeroColumnas - 2]: { halign: 'right' },
                         [numeroColumnas - 1]: { halign: 'right' }
                     },
@@ -440,11 +450,11 @@
                             ...totalesResumen(mov, formatoImportePdf)
                         ]);
                     });
+                    const subtotal = ['Subtotal', fecha, tipo, `${grupo.producto} ${grupo.unidad}`];
+                    if (contexto.porClasificacion) subtotal.push(grupo.clasificacion);
+                    subtotal.push(textoMovimientos(grupo.numeroMovimientos));
                     detalle.push([
-                        {
-                            content: `Subtotal · ${fecha} · ${tipo} · ${grupo.producto} ${grupo.unidad}`,
-                            colSpan: 9
-                        },
+                        { content: subtotal.join(' · '), colSpan: 9 },
                         ...totalesResumen(grupo, formatoImportePdf)
                     ]);
                 });
@@ -499,10 +509,9 @@
                 (tipo.value === 'TODOS' || mov.tipo === tipo.value)
                 && (producto.value === 'TODOS' || mov.productoId === producto.value)
                 && (!porClasificacion || marcadas.has(mov.clasificacion)));
-            grupos = agruparResumen(seleccion);
-            const gruposResumen = porClasificacion ? agruparResumen(seleccion, true) : grupos;
-            secciones = prepararResumenMensual(gruposResumen, porClasificacion);
-            const numeroColumnas = porClasificacion ? 6 : 5;
+            grupos = agruparResumen(seleccion, porClasificacion);
+            secciones = prepararResumenMensual(grupos, porClasificacion);
+            const numeroColumnas = porClasificacion ? 7 : 6;
             for (const panel of paneles) {
                 const tipoPanel = panel.dataset.combResumenPanel;
                 panel.hidden = tipo.value !== 'TODOS' && tipo.value !== tipoPanel;
@@ -522,7 +531,7 @@
                         .forEach((texto, index) => {
                             const cell = fila.insertCell();
                             cell.textContent = texto;
-                            if (index >= numeroColumnas - 2) cell.className = 'stock-num';
+                            if (index >= numeroColumnas - 3) cell.className = 'stock-num';
                         });
                 });
                 if (!tbody.rows.length) {
@@ -531,8 +540,7 @@
                     cell.textContent = 'Sin movimientos para estos filtros.';
                 }
             }
-            const cantidad = seleccion.length;
-            status.textContent = `${cantidad} ${cantidad === 1 ? 'movimiento' : 'movimientos'}`;
+            status.textContent = textoMovimientos(seleccion.length);
             pdf.disabled = exportando || !grupos.length;
             error.hidden = true;
         };
