@@ -14,7 +14,7 @@ const N360_BN_GRID_TYPES = [
 function n360_bn_peajes_ready(mysqli $conn): bool
 {
     try {
-        $conn->query('SELECT codificacion FROM tb_conta_bn_codificaciones_peajes LIMIT 0')->free();
+        $conn->query('SELECT codificacion FROM tb_conta_bn_combinaciones_peajes LIMIT 0')->free();
         return true;
     } catch (mysqli_sql_exception $error) {
         if ((int)$error->getCode() !== 1146) {
@@ -24,48 +24,123 @@ function n360_bn_peajes_ready(mysqli $conn): bool
     }
 }
 
-function n360_bn_find_codes(mysqli $conn, string $search, int $page): array
+function n360_bn_previous_peajes(mysqli $conn, int $page): array
 {
-    $params = [];
-    $where = '';
-    if ($search !== '') {
-        $where = " AND m.codificacion LIKE ? ESCAPE '!'";
-        $params[] = n360_bn_like($search);
+    try {
+        $rows = $conn->execute_query(
+            'SELECT codificacion AS codigo FROM tb_conta_bn_codificaciones_peajes
+             WHERE activo = 1 ORDER BY codificacion LIMIT 31 OFFSET ?', [($page - 1) * 30]
+        )->fetch_all(MYSQLI_ASSOC);
+    } catch (mysqli_sql_exception $error) {
+        if ((int)$error->getCode() !== 1146) {
+            throw $error;
+        }
+        $rows = [];
     }
+    return ['rows' => array_slice($rows, 0, 30), 'next' => count($rows) > 30];
+}
+
+function n360_bn_peajes_join(bool $activeOnly = false): string
+{
+    return " LEFT JOIN tb_conta_bn_combinaciones_peajes p
+             ON p.codificacion = BINARY m.codificacion
+            AND p.tiene_cheque = (m.nro_cheque IS NOT NULL)
+            AND p.nro_cheque = COALESCE(BINARY m.nro_cheque, '')
+            AND p.tiene_abono = (m.abonos IS NOT NULL)
+            AND p.abonos = COALESCE(m.abonos, 0.00)" . ($activeOnly ? ' AND p.activo = 1' : '');
+}
+
+function n360_bn_peajes_conditions(array $filters): array
+{
+    $conditions = [];
+    $params = [];
+    foreach (['codigo_buscar' => 'codificacion', 'cheque_buscar' => 'nro_cheque'] as $key => $column) {
+        if (($filters[$key] ?? '') !== '') {
+            $conditions[] = "m.$column LIKE ? ESCAPE '!'";
+            $params[] = n360_bn_like($filters[$key]);
+        }
+    }
+    if (($filters['codigo_revision'] ?? '') !== '') {
+        if (strlen($filters['codigo_revision']) > 255 || !preg_match('//u', $filters['codigo_revision'])) {
+            throw new InvalidArgumentException('Selecciona un código válido para la revisión.');
+        }
+        $conditions[] = 'BINARY m.codificacion = ?';
+        $params[] = $filters['codigo_revision'];
+    }
+
+    $bounds = [];
+    foreach (['abono_exacto' => '=', 'abono_desde' => '>=', 'abono_hasta' => '<='] as $key => $operator) {
+        $amount = str_replace(',', '.', $filters[$key] ?? '');
+        if ($amount === '') {
+            continue;
+        }
+        if (!n360_bn_grid_value('importe', $amount)) {
+            throw new InvalidArgumentException('Ingresa un monto de abonos con hasta dos decimales.');
+        }
+        [$whole, $fraction] = array_pad(explode('.', $amount, 2), 2, '');
+        $sign = str_starts_with($amount, '-') ? -1 : 1;
+        $bounds[$key] = (int)$whole * 100 + $sign * (int)str_pad($fraction, 2, '0');
+        $conditions[] = "m.abonos $operator CAST(? AS DECIMAL(18,2))";
+        $params[] = $amount;
+    }
+    if (isset($bounds['abono_desde'], $bounds['abono_hasta']) && $bounds['abono_desde'] > $bounds['abono_hasta']) {
+        throw new InvalidArgumentException('En Abonos, el monto Desde debe ser menor o igual que Hasta.');
+    }
+    return [$conditions, $params];
+}
+
+function n360_bn_find_codes(mysqli $conn, array $conditions, array $params, int $page): array
+{
+    $where = $conditions ? ' AND ' . implode(' AND ', $conditions) : '';
     $rows = $conn->execute_query(
-        "SELECT DISTINCT BINARY m.codificacion AS codigo, COALESCE(p.activo, 0) AS activo
-         FROM tb_conta_bn_movimientos m
-         LEFT JOIN tb_conta_bn_codificaciones_peajes p ON p.codificacion = BINARY m.codificacion
-         WHERE m.tipo_fila = 'MOVIMIENTO' AND m.codificacion IS NOT NULL AND m.codificacion <> ''" .
-        $where . ' ORDER BY activo DESC, codigo LIMIT 31 OFFSET ?', [...$params, ($page - 1) * 30]
+        "SELECT DISTINCT BINARY m.codificacion AS codigo, BINARY m.nro_cheque AS nro_cheque,
+                         m.abonos, COALESCE(p.activo, 0) AS activo
+         FROM tb_conta_bn_movimientos m" . n360_bn_peajes_join() .
+        " WHERE m.tipo_fila = 'MOVIMIENTO' AND m.codificacion IS NOT NULL AND m.codificacion <> ''" .
+        $where . ' ORDER BY activo DESC, codigo, nro_cheque, abonos LIMIT 31 OFFSET ?', [...$params, ($page - 1) * 30]
     )->fetch_all(MYSQLI_ASSOC);
     return ['rows' => array_slice($rows, 0, 30), 'next' => count($rows) > 30];
 }
 
-function n360_bn_set_peajes(mysqli $conn, string $code, bool $enabled, int $userId): void
+function n360_bn_set_peajes(mysqli $conn, array $combination, bool $enabled, int $userId): void
 {
-    if ($code === '' || strlen($code) > 255 || !preg_match('//u', $code)) {
-        throw new InvalidArgumentException('Selecciona una codificación válida.');
+    $code = $combination['codigo'] ?? null;
+    $cheque = $combination['nro_cheque'] ?? null;
+    $abono = $combination['abonos'] ?? null;
+    if (!is_string($code) || $code === '' || strlen($code) > 255 || !preg_match('//u', $code)
+        || !array_key_exists('nro_cheque', $combination) || !array_key_exists('abonos', $combination)
+        || ($cheque !== null && (!is_string($cheque) || strlen($cheque) > 255 || !preg_match('//u', $cheque)))
+        || ($abono !== null && !n360_bn_grid_value('importe', $abono))) {
+        throw new InvalidArgumentException('Selecciona una combinación válida de codificación, cheque y abonos.');
     }
+    // Los indicadores distinguen NULL de un cheque vacío o de un abono de cero.
+    $key = [$code, (int)($cheque !== null), $cheque ?? '', (int)($abono !== null), $abono ?? '0.00'];
+    $match = 'codificacion = ? AND tiene_cheque = ? AND nro_cheque = ?
+              AND tiene_abono = ? AND abonos = CAST(? AS DECIMAL(18,2))';
     if (!$enabled) {
         $conn->execute_query(
-            'UPDATE tb_conta_bn_codificaciones_peajes
+            'UPDATE tb_conta_bn_combinaciones_peajes
              SET activo = 0, actualizado_por = ?, actualizado_en = NOW()
-             WHERE codificacion = ? AND activo = 1', [$userId, $code]
+             WHERE ' . $match . ' AND activo = 1', [$userId, ...$key]
         );
         return;
     }
     $conn->execute_query(
-        "INSERT INTO tb_conta_bn_codificaciones_peajes (codificacion, activo, creado_por, actualizado_por)
-         SELECT ?, 1, ?, ?
-         WHERE EXISTS (SELECT 1 FROM tb_conta_bn_movimientos WHERE tipo_fila = 'MOVIMIENTO' AND BINARY codificacion = ?)
+        "INSERT INTO tb_conta_bn_combinaciones_peajes
+             (codificacion, tiene_cheque, nro_cheque, tiene_abono, abonos, activo, creado_por, actualizado_por)
+         SELECT ?, ?, ?, ?, CAST(? AS DECIMAL(18,2)), 1, ?, ?
+         WHERE EXISTS (
+             SELECT 1 FROM tb_conta_bn_movimientos
+             WHERE tipo_fila = 'MOVIMIENTO' AND BINARY codificacion = ?
+               AND (BINARY nro_cheque) <=> ? AND abonos <=> CAST(? AS DECIMAL(18,2))
+         )
          ON DUPLICATE KEY UPDATE activo = 1, actualizado_por = VALUES(actualizado_por), actualizado_en = NOW()",
-        [$code, $userId, $userId, $code]
+        [...$key, $userId, $userId, $code, $cheque, $abono]
     );
     if ($conn->affected_rows === 0 && !$conn->execute_query(
-        'SELECT 1 FROM tb_conta_bn_codificaciones_peajes WHERE codificacion = ? AND activo = 1', [$code]
+        'SELECT 1 FROM tb_conta_bn_combinaciones_peajes WHERE ' . $match . ' AND activo = 1', $key
     )->fetch_row()) {
-        throw new InvalidArgumentException('La codificación no figura en los movimientos importados.');
+        throw new InvalidArgumentException('La combinación no figura en los movimientos importados.');
     }
 }
 
@@ -122,7 +197,7 @@ function n360_bn_grid_scope(?int $fileId, array $period, array $included, bool $
 {
     $from = ' FROM tb_conta_bn_movimientos m JOIN tb_conta_bn_archivos a ON a.id = m.archivo_id';
     if ($peajesReady) {
-        $from .= ' LEFT JOIN tb_conta_bn_codificaciones_peajes p ON p.codificacion = BINARY m.codificacion AND p.activo = 1';
+        $from .= n360_bn_peajes_join(true);
     }
     $conditions = [];
     $params = [];
@@ -139,6 +214,50 @@ function n360_bn_grid_scope(?int $fileId, array $period, array $included, bool $
         $conditions[] = $included ? 'm.archivo_id IN (' . implode(',', array_map('intval', $included)) . ')' : '1 = 0';
     }
     return ['from' => $from, 'conditions' => $conditions, 'params' => $params, 'ready' => $peajesReady, 'individual' => $fileId !== null];
+}
+
+function n360_bn_peajes_report_key(array $period, array $selection): string
+{
+    $ids = array_unique(array_map('intval', [...$selection['included'], ...array_column($selection['options'], 'id')]));
+    sort($ids, SORT_NUMERIC);
+    return hash('sha256', json_encode([$period, $ids]));
+}
+
+function n360_bn_peajes_report(mysqli $conn, array $period, array $selection): array
+{
+    $scope = n360_bn_grid_scope(null, $period, $selection['included'], true);
+    $scope['conditions'][] = 'p.codificacion IS NOT NULL';
+    [$where, $params] = n360_bn_grid_filter_sql($scope, ['filters' => []]);
+    $rows = $conn->execute_query(
+        'SELECT m.dia, m.codificacion, m.nro_cheque, m.descripcion, m.cargos, m.abonos, m.fila_excel,
+                m.archivo_id, a.archivo_nombre' . $scope['from'] . $where . ' ORDER BY m.dia, m.archivo_id, m.fila_excel',
+        $params
+    )->fetch_all(MYSQLI_ASSOC);
+
+    $groups = $files = [];
+    foreach ($rows as $row) {
+        $key = serialize([$row['codificacion'], $row['nro_cheque'], $row['abonos']]);
+        $groups[$key] ??= [
+            'codificacion' => $row['codificacion'], 'nro_cheque' => $row['nro_cheque'],
+            'abono_configurado' => $row['abonos'], 'movimientos' => 0,
+            'cargos' => [0, 0], 'abonos' => [0, 0],
+        ];
+        ++$groups[$key]['movimientos'];
+        n360_bn_add_amount($groups[$key]['cargos'], $row['cargos']);
+        n360_bn_add_amount($groups[$key]['abonos'], $row['abonos']);
+        $files[$row['archivo_id']] = true;
+    }
+    $summary = [];
+    foreach ($groups as $group) {
+        $group['cargos'] = n360_bn_amount_string($group['cargos']);
+        $group['abonos'] = n360_bn_amount_string($group['abonos']);
+        $summary[] = $group;
+    }
+    return [
+        'desde' => $period[0], 'hasta' => $period[1], 'detalle' => $rows, 'resumen' => $summary,
+        'total' => n360_bn_statement_summary($summary)['total'],
+        'archivos' => count($files), 'solapes' => $selection['selectedOverlap'],
+    ];
 }
 
 function n360_bn_grid_expression(string $column, bool $ready): string

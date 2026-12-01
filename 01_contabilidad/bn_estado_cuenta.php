@@ -191,8 +191,14 @@ if ($mode === null) {
         $grid['sort'] = [];
     }
 }
-$configSearch = is_string($_GET['codigo_buscar'] ?? null) ? trim($_GET['codigo_buscar']) : '';
+$configFilters = [];
+foreach (['codigo_buscar', 'cheque_buscar', 'abono_exacto', 'abono_desde', 'abono_hasta'] as $key) {
+    $configFilters[$key] = is_string($_GET[$key] ?? null) ? trim($_GET[$key]) : '';
+}
+$configFilters['codigo_revision'] = is_string($_GET['codigo_revision'] ?? null) ? $_GET['codigo_revision'] : '';
+$configFilterError = '';
 $configPage = filter_var($_GET['codigo_pagina'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 1000000]]) ?: 1;
+$previousPage = filter_var($_GET['revision_pagina'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 1000000]]) ?: 1;
 
 if ($saveFilters) {
     if ($fileId === null && $mode === null) {
@@ -292,6 +298,7 @@ $monthlyCounts = [];
 $peajesReady = false;
 $consolidation = null;
 $codes = null;
+$previousPeajes = ['rows' => [], 'next' => false];
 if ($errorMessage === '') {
     try {
         define('ACCESS_GRANTED', true);
@@ -334,22 +341,39 @@ if ($errorMessage === '') {
         if ($mode !== null || $fileId || $showConfig) {
             $peajesReady = n360_bn_peajes_ready($conn);
         }
+        if ($showConfig) {
+            $previousPeajes = n360_bn_previous_peajes($conn, $previousPage);
+        }
         if ($showConfig && $peajesReady) {
-            if ($savePeajes) {
-                try {
-                    $code = $_POST['codigo'] ?? null;
-                    $state = $_POST['codigo_activo'] ?? null;
-                    if (!is_string($code) || !in_array($state, ['0', '1'], true)) {
-                        throw new InvalidArgumentException('Selecciona una asignación de Peajes válida.');
-                    }
-                    n360_bn_set_peajes($conn, $code, $state === '1', $userId);
-                    $notice = $state === '1' ? 'Codificación asignada a Peajes.' : 'Codificación retirada de Peajes.';
-                } catch (InvalidArgumentException $error) {
-                    http_response_code(422);
-                    $errorMessage = $error->getMessage();
-                }
+            try {
+                [$configConditions, $configValues] = n360_bn_peajes_conditions($configFilters);
+            } catch (InvalidArgumentException $error) {
+                http_response_code(422);
+                $configFilterError = $error->getMessage();
             }
-            $codes = n360_bn_find_codes($conn, $configSearch, $configPage);
+            if ($configFilterError === '') {
+                if ($savePeajes) {
+                    try {
+                        $raw = $_POST['combinacion'] ?? null;
+                        $state = $_POST['combinacion_activa'] ?? null;
+                        if (!is_string($raw) || strlen($raw) > 4096 || !in_array($state, ['0', '1'], true)) {
+                            throw new InvalidArgumentException('Selecciona una combinación en Configurar Peajes.');
+                        }
+                        $combination = json_decode($raw, true, 8, JSON_THROW_ON_ERROR);
+                        if (!is_array($combination)) {
+                            throw new InvalidArgumentException('Selecciona una combinación válida.');
+                        }
+                        n360_bn_set_peajes($conn, $combination, $state === '1', $userId);
+                        $notice = $state === '1' ? 'Combinación asignada a Peajes.' : 'Combinación retirada de Peajes.';
+                    } catch (InvalidArgumentException | JsonException $error) {
+                        http_response_code(422);
+                        $errorMessage = $error instanceof JsonException ? 'Selecciona una combinación válida.' : $error->getMessage();
+                    }
+                }
+                $codes = n360_bn_find_codes($conn, $configConditions, $configValues, $configPage);
+            }
+        } elseif ($savePeajes) {
+            http_response_code(409);
         }
         $scope = null;
         $metadata = null;
@@ -447,7 +471,8 @@ $detailColumns = $rowColumns + ['peajes' => 'Clasificación'];
 if ($mode !== null) {
     $detailColumns = ['archivo_nombre' => 'Archivo de origen'] + $detailColumns;
 }
-$configQuery = $historyQuery + ['config' => 'peajes', 'codigo_buscar' => $configSearch];
+$configPageQuery = $historyQuery + ['config' => 'peajes'];
+$configQuery = $configPageQuery + array_filter($configFilters, static fn(string $value) => $value !== '');
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -464,7 +489,7 @@ $configQuery = $historyQuery + ['config' => 'peajes', 'codigo_buscar' => $config
     <link rel="stylesheet" href="<?= n360_asset('assets/css/footer_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/content_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/contabilidad_trazabilidad_n360.css?ubicacion=2&consulta=1') ?>">
-    <link rel="stylesheet" href="<?= n360_asset('assets/css/contabilidad_bn_n360.css?diseno=5') ?>">
+    <link rel="stylesheet" href="<?= n360_asset('assets/css/contabilidad_bn_n360.css?diseno=7') ?>">
 </head>
 <body>
 <?php n360_render_header(['title' => 'Banco de la Nación', 'subtitle' => 'Contabilidad']); ?>
@@ -504,37 +529,109 @@ $configQuery = $historyQuery + ['config' => 'peajes', 'codigo_buscar' => $config
                 <div class="trace-panel__head">
                     <div>
                         <h2 id="bn-peajes-title">Configurar Peajes</h2>
-                        <p>Asigna las codificaciones bancarias que corresponden a Peajes.</p>
+                        <p>Asigna a Peajes una combinación de codificación, número de cheque y abonos.</p>
                     </div>
-                    <a class="trace-row-btn" href="<?= n360_bn_page($historyQuery, '#bn-historial') ?>">Volver al historial</a>
+                    <div class="trace-panel-tools">
+                        <?php if ($peajesReady): ?>
+                            <a class="trace-row-btn trace-row-btn--primary"
+                               href="bn_reporte_peajes.php?<?= n360_bn_h(http_build_query($historyQuery)) ?>">
+                                <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Reporte PDF de Peajes
+                            </a>
+                        <?php endif; ?>
+                        <a class="trace-row-btn" href="<?= n360_bn_page($historyQuery, '#bn-historial') ?>">Volver al historial</a>
+                    </div>
                 </div>
+                <?php if ($previousPeajes['rows'] || $previousPage > 1): ?>
+                    <details class="bn-peajes-review"<?= $previousPage > 1 || $configFilters['codigo_revision'] !== '' ? ' open' : '' ?>>
+                        <summary>Asignaciones anteriores por código</summary>
+                        <p>Busca un código anterior y elige las combinaciones que correspondan a Peajes.</p>
+                        <div class="trace-actions">
+                            <?php foreach ($previousPeajes['rows'] as $entry): ?>
+                                <a class="trace-row-btn" href="<?= n360_bn_page($configPageQuery + ['codigo_revision' => $entry['codigo']], '#bn-peajes') ?>">
+                                    Revisar <code><?= n360_bn_h($entry['codigo']) ?></code>
+                                </a>
+                            <?php endforeach; ?>
+                        </div>
+                        <?php if ($previousPage > 1 || $previousPeajes['next']): ?>
+                            <nav class="bn-pagination" aria-label="Páginas de asignaciones anteriores">
+                                <?php if ($previousPage > 1): ?><a class="trace-row-btn" href="<?= n360_bn_page($configQuery + ['revision_pagina' => $previousPage - 1], '#bn-peajes') ?>">Anterior</a><?php endif; ?>
+                                <span>Página <?= $previousPage ?></span>
+                                <?php if ($previousPeajes['next']): ?><a class="trace-row-btn" href="<?= n360_bn_page($configQuery + ['revision_pagina' => $previousPage + 1], '#bn-peajes') ?>">Siguiente</a><?php endif; ?>
+                            </nav>
+                        <?php endif; ?>
+                    </details>
+                <?php endif; ?>
                 <?php if (!$peajesReady): ?>
-                    <p class="trace-empty">La configuración de Peajes requiere instalar la tabla de codificaciones.</p>
+                    <p class="trace-empty">La configuración de Peajes requiere instalar la tabla de combinaciones.</p>
                 <?php else: ?>
-                    <form class="bn-inline-form" method="get" action="<?= n360_bn_page([], '#bn-peajes') ?>">
+                    <?php if ($configFilters['codigo_revision'] !== ''): ?>
+                        <p class="bn-peajes-review-code">Revisando el código <code><?= n360_bn_h($configFilters['codigo_revision']) ?></code></p>
+                    <?php endif; ?>
+                    <form class="bn-peajes-filters" method="get" action="<?= n360_bn_page([], '#bn-peajes') ?>">
                         <input type="hidden" name="config" value="peajes">
                         <input type="hidden" name="anio" value="<?= $selectedYear ?>">
                         <?php if ($selectedMonth !== null): ?><input type="hidden" name="mes" value="<?= $selectedMonth ?>"><?php endif; ?>
-                        <label for="bn-code-search">Codificación</label>
-                        <input class="form-control" type="search" id="bn-code-search" name="codigo_buscar" value="<?= n360_bn_h($configSearch) ?>">
-                        <button class="trace-row-btn" type="submit">Buscar</button>
+                        <?php if ($configFilters['codigo_revision'] !== ''): ?>
+                            <input type="hidden" name="codigo_revision" value="<?= n360_bn_h($configFilters['codigo_revision']) ?>">
+                        <?php endif; ?>
+                        <div>
+                            <label for="bn-code-search">Codificación</label>
+                            <input class="form-control" type="search" id="bn-code-search" name="codigo_buscar"
+                                   value="<?= n360_bn_h($configFilters['codigo_buscar']) ?>">
+                        </div>
+                        <div>
+                            <label for="bn-peajes-cheque-search">N.º de cheque</label>
+                            <input class="form-control" type="search" id="bn-peajes-cheque-search" name="cheque_buscar"
+                                   value="<?= n360_bn_h($configFilters['cheque_buscar']) ?>">
+                        </div>
+                        <fieldset class="bn-peajes-amounts">
+                            <legend>Abonos</legend>
+                            <div class="bn-peajes-amount-fields">
+                                <?php foreach (['abono_exacto' => 'Exacto', 'abono_desde' => 'Desde', 'abono_hasta' => 'Hasta'] as $key => $label): ?>
+                                    <div>
+                                        <label for="bn-peajes-<?= $key ?>"><?= $label ?></label>
+                                        <input class="form-control" type="text" inputmode="decimal" maxlength="20" id="bn-peajes-<?= $key ?>"
+                                               name="<?= $key ?>" value="<?= n360_bn_h($configFilters[$key]) ?>">
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </fieldset>
+                        <div class="trace-actions">
+                            <button class="trace-row-btn trace-row-btn--primary" type="submit">Buscar</button>
+                            <?php if ($configQuery !== $configPageQuery): ?>
+                                <a class="trace-row-btn" href="<?= n360_bn_page($configPageQuery, '#bn-peajes') ?>">Limpiar filtros</a>
+                            <?php endif; ?>
+                        </div>
                     </form>
-                    <?php if ($codes['rows']): ?>
+                    <?php if ($configFilterError !== ''): ?>
+                        <p class="bn-peajes-filter-error" role="alert"><?= n360_bn_h($configFilterError) ?></p>
+                    <?php elseif (!empty($codes['rows'])): ?>
                         <div class="trace-table-wrap" tabindex="0" role="region" aria-label="Codificaciones importadas">
                             <table class="trace-table bn-table bn-code-table">
-                                <thead><tr><th scope="col">Codificación</th><th scope="col">Clasificación</th><th scope="col">Acción</th></tr></thead>
+                                <thead><tr>
+                                    <th scope="col">Codificación</th>
+                                    <th scope="col">N.º de cheque</th>
+                                    <th scope="col" class="text-end">Abonos</th>
+                                    <th scope="col">Clasificación</th>
+                                    <th scope="col">Acción</th>
+                                </tr></thead>
                                 <tbody>
                                 <?php foreach ($codes['rows'] as $entry): ?>
-                                    <?php $active = (int)$entry['activo'] === 1; ?>
+                                    <?php
+                                    $active = (int)$entry['activo'] === 1;
+                                    $combination = ['codigo' => $entry['codigo'], 'nro_cheque' => $entry['nro_cheque'], 'abonos' => $entry['abonos']];
+                                    ?>
                                     <tr>
                                         <th scope="row"><code><?= n360_bn_h($entry['codigo']) ?></code></th>
+                                        <td class="text-nowrap"><code><?= n360_bn_h($entry['nro_cheque'] ?? '—') ?></code></td>
+                                        <td class="text-end text-nowrap"><?= n360_bn_h($entry['abonos'] ?? '—') ?></td>
                                         <td><?= $active ? 'Peajes' : 'Sin asignar' ?></td>
                                         <td>
                                             <form method="post" action="<?= n360_bn_page($configQuery + ['codigo_pagina' => $configPage], '#bn-peajes') ?>">
                                                 <input type="hidden" name="accion" value="configurar_peajes">
                                                 <input type="hidden" name="csrf_token" value="<?= n360_bn_h(n360_csrf_token('conta_bn_peajes')) ?>">
-                                                <input type="hidden" name="codigo" value="<?= n360_bn_h($entry['codigo']) ?>">
-                                                <input type="hidden" name="codigo_activo" value="<?= $active ? '0' : '1' ?>">
+                                                <input type="hidden" name="combinacion" value="<?= n360_bn_h(json_encode($combination, JSON_INVALID_UTF8_SUBSTITUTE)) ?>">
+                                                <input type="hidden" name="combinacion_activa" value="<?= $active ? '0' : '1' ?>">
                                                 <button class="trace-row-btn<?= $active ? '' : ' trace-row-btn--primary' ?>" type="submit">
                                                     <?= $active ? 'Retirar de Peajes' : 'Asignar a Peajes' ?>
                                                 </button>
@@ -546,9 +643,9 @@ $configQuery = $historyQuery + ['config' => 'peajes', 'codigo_buscar' => $config
                             </table>
                         </div>
                     <?php else: ?>
-                        <p class="trace-empty">No se encontraron codificaciones.</p>
+                        <p class="trace-empty">No se encontraron movimientos con estos filtros.</p>
                     <?php endif; ?>
-                    <?php if ($configPage > 1 || $codes['next']): ?>
+                    <?php if ($codes !== null && ($configPage > 1 || $codes['next'])): ?>
                         <nav class="bn-pagination" aria-label="Páginas de codificaciones">
                             <?php if ($configPage > 1): ?><a class="trace-row-btn" href="<?= n360_bn_page($configQuery + ['codigo_pagina' => $configPage - 1], '#bn-peajes') ?>">Anterior</a><?php endif; ?>
                             <span>Página <?= $configPage ?></span>

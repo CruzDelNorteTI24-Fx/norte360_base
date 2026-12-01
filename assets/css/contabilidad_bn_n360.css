@@ -319,7 +319,75 @@
 }
 
 .bn-inline-form input[type="number"] { max-width: 6rem; }
-.bn-code-table { min-width: 460px; }
+.bn-code-table { min-width: 600px; }
+
+.bn-peajes-review {
+    border-block: 1px solid #d8e5f2;
+    background: #f4f8fc;
+    padding: 10px 18px;
+}
+
+.bn-peajes-review summary {
+    color: #315675;
+    cursor: pointer;
+    font-weight: 800;
+}
+
+.bn-peajes-review p { margin: 6px 0; }
+.bn-panel .bn-peajes-review-code { padding: 10px 18px 0; }
+
+.bn-peajes-filters {
+    align-items: flex-end;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 18px 16px;
+}
+
+.bn-peajes-filters > div:not(.trace-actions) {
+    flex: 1 1 8rem;
+    min-width: 0;
+}
+
+.bn-peajes-filters label,
+.bn-peajes-filters legend {
+    color: #365370;
+    display: block;
+    font-size: 13px;
+    font-weight: 800;
+    margin: 0 0 4px;
+}
+
+.bn-peajes-filters .form-control {
+    background: #fff;
+    border: 1px solid #cbdced;
+    border-radius: 8px;
+    min-height: 36px;
+    min-width: 0;
+    padding: 5px 8px;
+    width: 100%;
+}
+
+.bn-peajes-amounts {
+    border: 0;
+    flex: 2 1 18rem;
+    margin: 0;
+    min-width: 0;
+    padding: 0;
+}
+
+.bn-peajes-amounts legend { float: none; }
+
+.bn-peajes-amount-fields {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.bn-panel .bn-peajes-filter-error {
+    color: #9d1717;
+    padding: 0 18px 12px;
+}
 
 .bn-overlaps {
     border-top: 1px solid #d8e5f2;
