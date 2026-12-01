@@ -17,11 +17,12 @@
         text: [0, 0, 0],
         border: [130, 144, 158],
         stripe: [245, 249, 253],
-        total: [224, 238, 250]
+        total: [224, 238, 250],
+        negative: [180, 35, 24]
     };
-    const reconciliationHeaderColors = {
-        Peajes: [191, 191, 191],
-        'Banco de la Nación': [91, 155, 213]
+    const reconciliationHeaderStyles = {
+        Peajes: {fillColor: [191, 191, 191], textColor: palette.text},
+        'Banco de la Nación': {fillColor: [91, 155, 213], textColor: [255, 255, 255]}
     };
     const monthFormat = new Intl.DateTimeFormat('es-PE', {month: 'long', year: 'numeric', timeZone: 'UTC'});
     const generatedFormat = new Intl.DateTimeFormat('es-PE', {
@@ -230,10 +231,10 @@
         const numericColumns = [1, 3, ...moneyColumns];
         const monthlyRows = report.filas.filter(row => row.tipo === 'mes' || row.tipo === 'total');
         const groupHead = [{content: 'Mes', rowSpan: 2}, ...groups.map(({label, span}) => ({content: label, colSpan: span}))];
-        const columnColors = groups.flatMap(({label, span}) => Array(span).fill(reconciliationHeaderColors[label]));
+        const columnHeaderStyles = groups.flatMap(({label, span}) => Array(span).fill(reconciliationHeaderStyles[label]));
         const columnHead = headers.slice(1).map((content, index) => {
-            const fillColor = columnColors[index];
-            return fillColor ? {content, styles: {fillColor, textColor: palette.text}} : content;
+            const styles = columnHeaderStyles[index];
+            return styles ? {content, styles} : content;
         });
         const body = monthlyRows.map(row => {
             const values = cells(row);
@@ -251,12 +252,22 @@
             head: [groupHead, columnHead],
             columnStyles: Object.fromEntries(numericColumns.map(index => [index, {halign: 'right'}])),
             didParseCell: data => {
-                if (data.section === 'body' && monthlyRows[data.row.index]?.tipo === 'total') {
+                const row = monthlyRows[data.row.index];
+                if (data.section !== 'body' || !row) return;
+                if (row.tipo === 'total') {
                     Object.assign(data.cell.styles, {fontStyle: 'bold', fillColor: palette.total});
                 }
+                if (data.column.index === headers.length - 1 && Number(row.diferencia) < 0) {
+                    data.cell.styles.textColor = palette.negative;
+                }
             },
-            foot: [[{content: 'Importes en soles. ' + explanation + ' Estados incluidos: ' + report.archivos.length,
-                colSpan: headers.length, styles: {halign: 'left', fontStyle: 'normal'}}]]
+            foot: [
+                [{content: 'Importes en soles. ' + explanation + ' Estados incluidos: ' + report.archivos.length,
+                    colSpan: headers.length, styles: {halign: 'left', fontStyle: 'normal'}}],
+                [{content: 'Una diferencia positiva indica que las detracciones de fechas cubiertas superan el neto bancario. '
+                    + 'Una diferencia negativa indica que el neto bancario es mayor. Cero indica que ambos importes coinciden.',
+                    colSpan: headers.length, styles: {halign: 'left', fontStyle: 'normal'}}]
+            ]
         });
     }
 
