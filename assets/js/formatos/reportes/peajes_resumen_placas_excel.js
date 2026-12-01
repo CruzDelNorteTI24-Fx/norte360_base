@@ -4,12 +4,12 @@
     const text = (value, fallback) => String(value == null ? '' : value).trim() || fallback || '-';
     const number = value => Number.isFinite(Number(value)) ? Number(value) : 0;
 
-    function addSheet(workbook, name, rows, widths, moneyColumns) {
+    function addSheet(workbook, name, rows, widths, moneyColumns, headerRow = 0) {
         const sheet = window.XLSX.utils.aoa_to_sheet(rows);
         sheet['!cols'] = widths.map(wch => ({wch}));
-        sheet['!autofilter'] = {ref: window.XLSX.utils.encode_range({s: {r: 0, c: 0},
-            e: {r: Math.max(0, rows.length - 1), c: widths.length - 1}})};
-        for (let r = 1; r < rows.length; r++) {
+        sheet['!autofilter'] = {ref: window.XLSX.utils.encode_range({s: {r: headerRow, c: 0},
+            e: {r: Math.max(headerRow, rows.length - 1), c: widths.length - 1}})};
+        for (let r = headerRow + 1; r < rows.length; r++) {
             moneyColumns.forEach(c => {
                 const cell = sheet[window.XLSX.utils.encode_cell({r, c})];
                 if (cell) cell.z = moneyFormat;
@@ -74,13 +74,21 @@
                     number(item.facturas), number(item.total), number(item.detraccion)])
             ], [28, 12, 12, 20, 18, 18], [4, 5]));
         if (report.conciliacion) {
-            const {headers, moneyColumns, cells} = window.N360PeajesConciliacion;
+            const {headers, groups, moneyColumns, cells} = window.N360PeajesConciliacion;
             const reconciliationRows = report.conciliacion.filas.map(row => cells(row).map((value, index) => {
                 if (value === null || !moneyColumns.includes(index)) return value;
                 return value.replace(/[-.]/g, '').length <= 15 ? Number(value) : value;
             }));
-            addSheet(workbook, 'Conciliación bancaria', [headers, ...reconciliationRows],
-                [28, 14, 22, 27, 14, 19, 19, 19, 24], moneyColumns);
+            const groupHead = [null];
+            const merges = [];
+            for (const {label, span} of groups) {
+                const start = groupHead.length;
+                groupHead.push(label, ...Array(span - 1).fill(null));
+                if (span > 1) merges.push({s: {r: 0, c: start}, e: {r: 0, c: start + span - 1}});
+            }
+            const sheet = addSheet(workbook, 'Conciliación bancaria', [groupHead, headers, ...reconciliationRows],
+                [28, 14, 22, 14, 19, 19, 19], moneyColumns, 1);
+            sheet['!merges'] = merges;
         }
         const range = `${text(filters.desde)}_${text(filters.hasta)}`.replace(/[^0-9_-]/g, '');
         const scope = supplier ? String(supplier.ruc).replace(/[^0-9]/g, '') : 'general';

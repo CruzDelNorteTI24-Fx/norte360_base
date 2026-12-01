@@ -17,8 +17,7 @@
         text: [0, 0, 0],
         border: [130, 144, 158],
         stripe: [245, 249, 253],
-        total: [224, 238, 250],
-        pending: [254, 244, 226]
+        total: [224, 238, 250]
     };
     const monthFormat = new Intl.DateTimeFormat('es-PE', {month: 'long', year: 'numeric', timeZone: 'UTC'});
     const generatedFormat = new Intl.DateTimeFormat('es-PE', {
@@ -199,10 +198,11 @@
             footStyles: {fillColor: palette.total, textColor: palette.text, fontStyle: 'bold', halign: 'right'},
             alternateRowStyles: {fillColor: palette.stripe},
             willDrawPage: function (data) {
+                if (data.pageNumber !== 1) return;
                 doc.setFont('helvetica', 'bold');
                 doc.setFontSize(10);
                 doc.setTextColor(...palette.text);
-                doc.text(title + (data.pageNumber > 1 ? ' (continuación)' : ''), left, data.cursor.y - 4);
+                doc.text(title, left, data.cursor.y - 4);
             }
         }, opts);
         tableOptions.styles = Object.assign({}, baseStyles, opts.styles || {});
@@ -221,11 +221,11 @@
     }
 
     function drawReconciliation(doc, y, report) {
-        const {headers, moneyColumns, explanation, cells} = window.N360PeajesConciliacion;
+        const {headers, groups, moneyColumns, explanation, cells} = window.N360PeajesConciliacion;
         const amount = new Intl.NumberFormat('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-        const numericColumns = [1, 4, ...moneyColumns];
+        const numericColumns = [1, 3, ...moneyColumns];
         const monthlyRows = report.filas.filter(row => row.tipo === 'mes' || row.tipo === 'total');
-        const monthHeaders = ['Mes', ...headers.slice(1)];
+        const groupHead = [{content: 'Mes', rowSpan: 2}, ...groups.map(({label, span}) => ({content: label, colSpan: span}))];
         const body = monthlyRows.map(row => {
             const values = cells(row);
             if (row.tipo === 'mes') {
@@ -238,19 +238,15 @@
                 return numericColumns.includes(index) ? num(value) : value;
             });
         });
-        return autoTable(doc, 'Conciliación bancaria por mes', monthHeaders, body, y, {
+        return autoTable(doc, 'Conciliación bancaria por mes', headers, body, y, {
+            head: [groupHead, headers.slice(1)],
             columnStyles: Object.fromEntries(numericColumns.map(index => [index, {halign: 'right'}])),
             didParseCell: data => {
-                if (data.section !== 'body') return;
-                const row = monthlyRows[data.row.index];
-                if (row.tipo === 'total') {
+                if (data.section === 'body' && monthlyRows[data.row.index]?.tipo === 'total') {
                     Object.assign(data.cell.styles, {fontStyle: 'bold', fillColor: palette.total});
-                } else if (data.column.index === monthHeaders.length - 1 && row.cobertura !== 'completa') {
-                    data.cell.styles.fillColor = palette.pending;
                 }
             },
-            foot: [[{content: 'Importes en soles. Las detracciones con cobertura corresponden a fechas con estado de cuenta. '
-                + explanation + ' Estados incluidos: ' + report.archivos.length,
+            foot: [[{content: 'Importes en soles. ' + explanation + ' Estados incluidos: ' + report.archivos.length,
                 colSpan: headers.length, styles: {halign: 'left', fontStyle: 'normal'}}]]
         });
     }

@@ -8,12 +8,15 @@
 
     const checkbox = document.querySelector('[data-pje-conciliacion]');
     const dialog = document.querySelector('[data-pje-conciliacion-dialog]');
-    const headers = ['Período', 'Reg. peajes', 'Total detracciones', 'Detracciones con cobertura',
-        'Mov. banco', 'Cargos BN', 'Abonos BN', 'Diferencia', 'Cobertura'];
-    const moneyColumns = [2, 3, 5, 6, 7];
-    const explanation = 'La conciliación usa el rango general de fechas. Diferencia = detracciones con cobertura - (abonos - cargos).';
+    const headers = ['Período', 'Reg. peajes', 'Total detracciones', 'Mov. banco', 'Cargos BN', 'Abonos BN', 'Diferencia'];
+    const groups = [
+        {label: 'Peajes', span: 2},
+        {label: 'Banco de la Nación', span: 3},
+        {label: 'Conciliación', span: 1}
+    ];
+    const moneyColumns = [2, 4, 5, 6];
+    const explanation = 'La diferencia compara las detracciones de fechas con estado de cuenta con el neto bancario (abonos menos cargos).';
     const monthFormat = new Intl.DateTimeFormat('es-PE', {month: 'long', year: 'numeric', timeZone: 'UTC'});
-    const coverage = {completa: 'Completa', parcial: 'Parcial', sin_estado: 'Sin estado de cuenta'};
     let reconciliation;
     let exporting = false;
 
@@ -25,8 +28,7 @@
         if (row.tipo === 'mes') {
             label = 'Subtotal ' + monthFormat.format(new Date(row.fecha + '-01T00:00:00Z'));
         }
-        return [label, row.registros, row.detraccion, row.detraccion_cubierta,
-            row.movimientos, row.cargos, row.abonos, row.diferencia, coverage[row.cobertura]];
+        return [label, row.registros, row.detraccion, row.movimientos, row.cargos, row.abonos, row.diferencia];
     }
 
     function chooseArchives(selection) {
@@ -117,7 +119,7 @@
         }
     }
 
-    window.N360PeajesConciliacion = {headers, moneyColumns, explanation, cells};
+    window.N360PeajesConciliacion = {headers, groups, moneyColumns, explanation, cells};
     checkbox?.addEventListener('change', () => {
         if (!checkbox.checked) reconciliation = null;
     });
