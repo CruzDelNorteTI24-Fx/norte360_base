@@ -15,7 +15,7 @@
         {label: 'Conciliación', span: 1}
     ];
     const moneyColumns = [2, 4, 5, 6];
-    const explanation = 'La diferencia compara las detracciones de fechas con estado de cuenta con el neto bancario (abonos menos cargos).';
+    const explanation = 'Diferencia = neto bancario (abonos menos cargos) - detracciones de fechas con estado de cuenta.';
     const monthFormat = new Intl.DateTimeFormat('es-PE', {month: 'long', year: 'numeric', timeZone: 'UTC'});
     let reconciliation;
     let exporting = false;

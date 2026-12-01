@@ -39,8 +39,8 @@ function pje_conciliacion_totales(array $filas, string $tipo, string $fecha, int
         n360_bn_add_amount($abonos, $fila['abonos']);
     }
     $diferencia = [
-        $detraccionCubierta[0] - $abonos[0] + $cargos[0],
-        $detraccionCubierta[1] - $abonos[1] + $cargos[1],
+        $abonos[0] - $cargos[0] - $detraccionCubierta[0],
+        $abonos[1] - $cargos[1] - $detraccionCubierta[1],
     ];
 
     return [

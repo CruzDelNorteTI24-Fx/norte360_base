@@ -12,6 +12,7 @@
         'Sr. Eddy': ['Sr. Eddy'],
         'Hermanos': ['Sr. Lucho', 'Sr. Beto', 'Dr. Wilbor', 'Sra. Nichi']
     };
+    const groupedOwners = new Set(Object.values(ownerGroups).flat());
     const palette = {
         header: [44, 62, 80],
         text: [0, 0, 0],
@@ -225,11 +226,33 @@
         if (Object.hasOwn(ownerColors, owner)) data.cell.styles.fillColor = ownerColors[owner];
     }
 
+    function reconciliationInterpretation(total, formatSoles) {
+        if (total?.diferencia == null) {
+            return 'La conciliación del período queda pendiente por falta de estados de cuenta.';
+        }
+        const difference = Number(total.diferencia);
+        const amount = formatSoles(String(total.diferencia).replace(/^-/, ''));
+        let interpretation;
+        if (difference > 0) {
+            interpretation = `El neto bancario supera las detracciones comparadas en ${amount}.`;
+        } else if (difference < 0) {
+            interpretation = `Las detracciones comparadas superan el neto bancario en ${amount}.`;
+        } else {
+            interpretation = `El neto bancario y las detracciones comparadas coinciden en ${formatSoles(total.detraccion_cubierta)}.`;
+        }
+        if (total.cobertura === 'parcial') {
+            interpretation += ' El cálculo abarca las fechas con estado de cuenta.';
+        }
+        return interpretation;
+    }
+
     function drawReconciliation(doc, y, report) {
         const {headers, groups, moneyColumns, explanation, cells} = window.N360PeajesConciliacion;
         const amount = new Intl.NumberFormat('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const formatSoles = value => 'S/ ' + amount.format(value);
         const numericColumns = [1, 3, ...moneyColumns];
         const monthlyRows = report.filas.filter(row => row.tipo === 'mes' || row.tipo === 'total');
+        const interpretation = reconciliationInterpretation(monthlyRows.find(row => row.tipo === 'total'), formatSoles);
         const groupHead = [{content: 'Mes', rowSpan: 2}, ...groups.map(({label, span}) => ({content: label, colSpan: span}))];
         const columnHeaderStyles = groups.flatMap(({label, span}) => Array(span).fill(reconciliationHeaderStyles[label]));
         const columnHead = headers.slice(1).map((content, index) => {
@@ -244,7 +267,7 @@
             }
             return values.map((value, index) => {
                 if (value == null) return '-';
-                if (moneyColumns.includes(index)) return 'S/ ' + amount.format(value);
+                if (moneyColumns.includes(index)) return formatSoles(value);
                 return numericColumns.includes(index) ? num(value) : value;
             });
         });
@@ -264,8 +287,7 @@
             foot: [
                 [{content: 'Importes en soles. ' + explanation + ' Estados incluidos: ' + report.archivos.length,
                     colSpan: headers.length, styles: {halign: 'left', fontStyle: 'normal'}}],
-                [{content: 'Una diferencia positiva indica que las detracciones de fechas cubiertas superan el neto bancario. '
-                    + 'Una diferencia negativa indica que el neto bancario es mayor. Cero indica que ambos importes coinciden.',
+                [{content: interpretation,
                     colSpan: headers.length, styles: {halign: 'left', fontStyle: 'normal'}}]
             ]
         });
@@ -305,7 +327,9 @@
                     for (const row of rows) {
                         (isNonMatchingRow(row) ? missing : identified).push(row);
                     }
-                    const mainTotals = totals(identified);
+                    const mainTotals = totals(rows);
+                    const missingTotals = totals(missing);
+                    const missingLabel = 'Placas no coincidentes';
 
                     const mainBody = identified.map(row => ({
                         _owner: clean(row.dueno, 'No identificado'),
@@ -316,7 +340,12 @@
                         4: money(row.total),
                         5: money(row.detraccion)
                     }));
-                    if (!mainBody.length) {
+                    if (missing.length) {
+                        mainBody.push([
+                            {content: missingLabel, colSpan: 3, styles: {fontStyle: 'bold'}},
+                            num(missingTotals.registros), money(missingTotals.total), money(missingTotals.detraccion)
+                        ]);
+                    } else if (!mainBody.length) {
                         mainBody.push([{content: 'Sin placas identificadas para los filtros aplicados.', colSpan: 6,
                             styles: {halign: 'center'}}]);
                     }
@@ -336,7 +365,7 @@
                             4: {cellWidth: 27, halign: 'right'},
                             5: {cellWidth: W - 25.4 - 159, halign: 'right'}
                         },
-                        foot: [[{content: 'TOTAL PLACAS IDENTIFICADAS', colSpan: 3, styles: {halign: 'left'}}, num(mainTotals.registros),
+                        foot: [[{content: 'TOTAL GENERAL', colSpan: 3, styles: {halign: 'left'}}, num(mainTotals.registros),
                             money(mainTotals.total), money(mainTotals.detraccion)]],
                         didParseCell: fillOwnerRow
                     });
@@ -344,6 +373,7 @@
                     if (config.conciliacion) y = drawReconciliation(pdf, y, config.conciliacion);
 
                     const owners = aggregateByOwner(identified);
+                    if (missing.length) owners.push({dueno: missingLabel, ...missingTotals});
                     const ownerTotals = totals(owners);
                     if (owners.length) y = autoTable(pdf, 'Resumen por dueño', [
                         'Dueño', 'Placas', 'Registros', 'Total', 'Detracción'
@@ -367,6 +397,9 @@
                     });
 
                     const groups = aggregateByGroup(identified);
+                    const ungrouped = identified.filter(row => !groupedOwners.has(clean(row.dueno, '')));
+                    if (ungrouped.length) groups.push({grupo: 'Sin grupo operativo', ...totals(ungrouped)});
+                    if (missing.length) groups.push({grupo: missingLabel, ...missingTotals});
                     const groupTotals = totals(groups);
                     if (groups.length) y = autoTable(pdf, 'Resumen por grupo operativo', [
                         'Grupo', 'Placas', 'Registros', 'Total', 'Detracción'
@@ -388,7 +421,6 @@
                     });
 
                     if (missing.length) {
-                        const missingTotals = totals(missing);
                         y = autoTable(pdf, 'Placas no coincidentes con maestro de flota', [
                             'Placa', 'Registros', 'Total', 'Detracción'
                         ], missing.map(row => [
