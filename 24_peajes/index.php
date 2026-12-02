@@ -117,6 +117,10 @@ $toRow = min($offset + $perPage, $totalRows);
                 </div>
             </div>
             <div class="stock-hero-actions pje-hero__actions">
+                <label class="stock-btn stock-btn--soft">
+                    <input type="checkbox" class="form-check-input m-0" autocomplete="off" data-pje-excel-bd>
+                    Formato base de datos
+                </label>
                 <button class="stock-btn pje-btn--excel" type="button" data-pje-index-excel>
                     <i class="bi bi-file-earmark-excel"></i> Descargar Excel
                 </button>
@@ -323,7 +327,7 @@ $toRow = min($offset + $perPage, $totalRows);
     $filters, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
 ) ?></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="<?= pje_h(n360_asset('assets/js/formatos/reportes/peajes_detalle_excel.js')) ?>&amp;pje=detalle-1"></script>
+<script src="<?= pje_h(n360_asset('assets/js/formatos/reportes/peajes_detalle_excel.js')) ?>&amp;pje=detalle-2"></script>
 <script src="<?= pje_h(n360_asset('assets/js/header_n360.js')) ?>"></script>
 <script src="<?= pje_h(n360_asset('assets/js/sidebar_n360.js')) ?>"></script>
 </body>

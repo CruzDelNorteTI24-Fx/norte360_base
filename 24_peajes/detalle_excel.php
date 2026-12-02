@@ -28,10 +28,14 @@ if (!pje_can_modulo(4)) {
 }
 session_write_close();
 
-foreach (['desde', 'hasta', 'estacion', 'usuario', 'importacion', 'placa', 'factura', 'buscar'] as $key) {
+foreach (['desde', 'hasta', 'estacion', 'usuario', 'importacion', 'placa', 'factura', 'buscar', 'formato'] as $key) {
     if (isset($_GET[$key]) && (!is_string($_GET[$key]) || str_contains($_GET[$key], "\0"))) {
         pje_detail_error(422, 'Los filtros de la exportación no son válidos.');
     }
+}
+$format = $_GET['formato'] ?? 'detalle';
+if (!in_array($format, ['detalle', 'bd'], true)) {
+    pje_detail_error(422, 'El formato de exportación no es válido.');
 }
 $desde = pje_valid_date($_GET['desde'] ?? '', '');
 $hasta = pje_valid_date($_GET['hasta'] ?? '', '');
@@ -39,6 +43,50 @@ if ($desde === '' || $hasta === '') {
     pje_detail_error(422, 'Selecciona un rango de fechas válido para exportar.');
 }
 $where = pje_where(pje_current_filters($desde, $hasta));
+$databaseColumns = $format === 'bd' ? [
+    'clm_pje_id' => ['ID', 'integer'],
+    'clm_pje_AÑO' => ['Año', 'integer'],
+    'clm_pje_MES' => ['Mes', 'integer'],
+    'clm_pje_RUC' => ['RUC'],
+    'clm_pje_TIPOCP' => ['Tipo de comprobante', 'integer'],
+    'clm_pje_FECHA' => ['Fecha'],
+    'clm_pje_NFACTURA' => ['Factura'],
+    'clm_pje_SERIE' => ['Serie'],
+    'clm_pje_NUMERO' => ['Número'],
+    'clm_pje_MONEDA' => ['Moneda'],
+    'clm_pje_TC' => ['Tipo de cambio'],
+    'clm_pje_BASENOGRAVSOLES' => ['Base no gravada en soles', 'decimal'],
+    'clm_pje_IMPORTE' => ['Importe', 'decimal'],
+    'clm_pje_IGV' => ['IGV', 'decimal'],
+    'clm_pje_TSD' => ['TSD', 'decimal'],
+    'clm_pje_TOTAL' => ['Total', 'decimal'],
+    'clm_pje_APLICA_RETENCION' => ['Aplica retención'],
+    'clm_pje_CODIGO_TIPOCOMPRA' => ['Código de tipo de compra'],
+    'clm_pje_CUENTA' => ['Cuenta'],
+    'clm_pje_IGV2' => ['IGV 2'],
+    'clm_pje_GLOSA' => ['Glosa'],
+    'clm_pje_CODIGO' => ['Código'],
+    'clm_pje_DETRACCION' => ['Detracción', 'decimal'],
+    'clm_pje_codTN1' => ['Código TN1'],
+    'clm_pje_codTN2' => ['Código TN2'],
+    'clm_pje_NRO_PLACA' => ['Placa'],
+    'clm_pje_CLASIFICACION' => ['Clasificación'],
+    'clm_pje_CONTAR' => ['Contar'],
+    'clm_pje_FORMULA' => ['Fórmula'],
+    'clm_pje_VALIDACION' => ['Validación'],
+    'clm_pje_GRUPO' => ['Grupo'],
+    'clm_pje_ESTACION_PEAJE' => ['Estación de peaje'],
+    'clm_pje_RUTADOC' => ['Ruta del documento'],
+    'clm_pje_ULFILTRO' => ['Último filtro'],
+    'clm_pje_EVALIDACION' => ['Evaluación de validación'],
+    'clm_pje_DECLARACION' => ['Declaración'],
+    'clm_pje_FECHA_REGISTRO' => ['Fecha de registro'],
+    'clm_pje_DIA_REGISTRO' => ['Día de registro'],
+    'clm_pje_USUARIO' => ['Usuario'],
+    'clm_pje_fechaimportacion' => ['Fecha de importación'],
+    'clm_pje_codimportacion' => ['Código de importación'],
+    'clm_pje_ID_USUARIO_IMPORTA' => ['ID de usuario de importación', 'integer'],
+] : [];
 
 $stmt = null;
 $streaming = false;
@@ -54,19 +102,29 @@ try {
     }
     $conn->set_charset('utf8mb4');
 
-    // Una sola coincidencia del maestro por placa conserva una fila por comprobante.
-    $catalogPlate = "TRIM(" . pje_sql_text_expr('clm_placas_PLACA') . ")";
-    $movementPlate = "TRIM(" . pje_sql_text_expr('p.clm_pje_NRO_PLACA') . ")";
-    $join = "
-        LEFT JOIN (
-            SELECT $catalogPlate AS placa, MIN(clm_placas_id) AS id
-            FROM tb_placas
-            WHERE NULLIF($catalogPlate, '') IS NOT NULL
-            GROUP BY $catalogPlate
-        ) selected_plate ON selected_plate.placa = $movementPlate
-        LEFT JOIN tb_placas pl ON pl.clm_placas_id = selected_plate.id
-    ";
-    $stmt = $conn->prepare(pje_rows_sql($where['sql'], $join));
+    if ($databaseColumns) {
+        $fields = array_map(static function (string $column): string {
+            $identifier = "p.`$column`";
+            return $column === 'clm_pje_RUC' ? "CAST($identifier AS CHAR) AS `clm_pje_RUC`" : $identifier;
+        }, array_keys($databaseColumns));
+        $sql = 'SELECT ' . implode(', ', $fields)
+            . " FROM tb_peajes p WHERE {$where['sql']} ORDER BY p.clm_pje_FECHA DESC, p.clm_pje_id DESC";
+    } else {
+        // Una sola coincidencia del maestro por placa conserva una fila por comprobante.
+        $catalogPlate = "TRIM(" . pje_sql_text_expr('clm_placas_PLACA') . ")";
+        $movementPlate = "TRIM(" . pje_sql_text_expr('p.clm_pje_NRO_PLACA') . ")";
+        $join = "
+            LEFT JOIN (
+                SELECT $catalogPlate AS placa, MIN(clm_placas_id) AS id
+                FROM tb_placas
+                WHERE NULLIF($catalogPlate, '') IS NOT NULL
+                GROUP BY $catalogPlate
+            ) selected_plate ON selected_plate.placa = $movementPlate
+            LEFT JOIN tb_placas pl ON pl.clm_placas_id = selected_plate.id
+        ";
+        $sql = pje_rows_sql($where['sql'], $join);
+    }
+    $stmt = $conn->prepare($sql);
     $params = $where['params'];
     pje_bind_params($stmt, $where['types'], $params);
     $stmt->execute();
@@ -76,6 +134,13 @@ try {
     }
     $columns = array_column($metadata->fetch_fields(), 'name');
     $metadata->free();
+    $head = ['columns' => $columns];
+    if ($databaseColumns) {
+        if ($columns !== array_keys($databaseColumns)) {
+            throw new RuntimeException('Las columnas de la consulta no coinciden con el formato de base de datos.');
+        }
+        $head['databaseHeaders'] = array_values($databaseColumns);
+    }
     $row = array_fill(0, count($columns), null);
     $stmt->bind_result(...$row);
 
@@ -85,7 +150,7 @@ try {
         ob_end_clean();
     }
     $streaming = true;
-    echo json_encode(['columns' => $columns], $jsonFlags), "\n";
+    echo json_encode($head, $jsonFlags), "\n";
     $rowsSent = 0;
     $buffer = '';
     while (($status = $stmt->fetch()) === true) {
