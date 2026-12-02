@@ -230,6 +230,13 @@
     };
 
     const tipoResumen = { ENTRADA: 'Entrada', SALIDA: 'Salida' };
+    const verdePdf = [8, 118, 79];
+    const rojoPdf = [184, 50, 39];
+    const negroPdf = [0, 0, 0];
+    const coloresEtiquetasPdf = new Map([
+        ['Entrada', verdePdf], ['Salida', rojoPdf], ['CORRECTO', verdePdf], ['DEVOLUCIÓN', rojoPdf]
+    ]);
+    const patronObservacionPdf = /((?<![\p{L}\p{N}_])(?:DEVOLUCI[OÓ]N|VDC-[0-9]+)(?![\p{L}\p{N}_]))/iu;
     const unidadesGalon = new Set(['gln', 'gal', 'galon', 'galones']);
     const formatoCantidad = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
     const formatoImporte = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
@@ -415,6 +422,88 @@
         ...totalesResumen(grupo, formatoMonto)
     ];
 
+    const resaltarEtiquetaPdf = (cell) => {
+        const color = coloresEtiquetasPdf.get(cell.raw);
+        if (color) Object.assign(cell.styles, { fontStyle: 'bold', textColor: color });
+    };
+
+    const observacionResumenPdf = (content) => {
+        if (!patronObservacionPdf.test(content)) return content;
+        const palabras = content.split(' ').map((palabra) => palabra.split(patronObservacionPdf)
+            .flatMap((texto, index) => texto ? [{
+                texto,
+                color: index % 2 ? (/^VDC-/i.test(texto) ? negroPdf : rojoPdf) : undefined
+            }] : []));
+        return { content, palabras };
+    };
+
+    const ajustarTextoPdf = (doc, palabras, estilos, ancho) => {
+        let linea = [];
+        let anchoLinea = 0;
+        const lineas = [linea];
+        const nuevaLinea = () => {
+            linea = [];
+            lineas.push(linea);
+            anchoLinea = 0;
+        };
+        const agregar = (texto, color, anchoParte) => {
+            const anterior = linea.at(-1);
+            if (anterior && anterior.color === color) {
+                anterior.texto += texto;
+                anterior.ancho += anchoParte;
+            } else {
+                linea.push({ texto, color, ancho: anchoParte });
+            }
+            anchoLinea += anchoParte;
+        };
+
+        doc.setFont(estilos.font, estilos.fontStyle);
+        const espacio = doc.getTextWidth(' ');
+        for (const palabra of palabras) {
+            const partes = palabra.map(({ texto, color }) => {
+                doc.setFont(estilos.font, color ? 'bold' : estilos.fontStyle);
+                return { texto, color, ancho: doc.getTextWidth(texto) };
+            });
+            const anchoPalabra = partes.reduce((suma, parte) => suma + parte.ancho, 0);
+            if (linea.length && anchoLinea + espacio + anchoPalabra > ancho) nuevaLinea();
+            if (linea.length) agregar(' ', undefined, espacio);
+            for (const parte of partes) {
+                if (anchoLinea + parte.ancho <= ancho) {
+                    agregar(parte.texto, parte.color, parte.ancho);
+                    continue;
+                }
+                doc.setFont(estilos.font, parte.color ? 'bold' : estilos.fontStyle);
+                for (const caracter of parte.texto) {
+                    const anchoCaracter = doc.getTextWidth(caracter);
+                    if (linea.length && anchoLinea + anchoCaracter > ancho) nuevaLinea();
+                    agregar(caracter, parte.color, anchoCaracter);
+                }
+            }
+        }
+        doc.setFont(estilos.font, estilos.fontStyle);
+        return lineas;
+    };
+
+    const dibujarTextoPdf = (doc, cell, texto) => {
+        const lineas = texto.lineas.slice(texto.siguiente, texto.siguiente + cell.text.length);
+        texto.siguiente += lineas.length;
+        const { styles } = cell;
+        const punto = cell.getTextPos();
+        const altoLinea = styles.fontSize * doc.getLineHeightFactor() / doc.internal.scaleFactor;
+        let y = punto.y - (lineas.length - 1) * altoLinea / 2;
+        for (const linea of lineas) {
+            let x = punto.x;
+            for (const parte of linea) {
+                const color = parte.color ?? styles.textColor;
+                doc.setFont(styles.font, parte.color ? 'bold' : styles.fontStyle);
+                doc.setTextColor(...(Array.isArray(color) ? color : [color]));
+                doc.text(parte.texto, x, y, { baseline: 'middle' });
+                x += parte.ancho;
+            }
+            y += altoLinea;
+        }
+    };
+
     const exportResumenPdf = async (grupos, secciones, contexto) => {
         const doc = await window.N360PDF.createDocument({
             orientation: 'landscape',
@@ -474,9 +563,13 @@
                         if (data.section !== 'body') return;
                         const estilo = estilosResumen[filasResumen[data.row.index].clase];
                         if (estilo) Object.assign(data.cell.styles, estilo);
+                        if (data.column.index === 1 || (contexto.porClasificacion && data.column.index === 3)) {
+                            resaltarEtiquetaPdf(data.cell);
+                        }
                     }
                 });
 
+                const textosDetalle = new WeakMap();
                 const detalle = [];
                 grupos.forEach((grupo) => {
                     const fecha = fechaResumen(grupo.fechaEmision);
@@ -484,15 +577,27 @@
                     grupo.movimientos.slice().sort((a, b) => a.id - b.id).forEach((mov) => {
                         detalle.push([
                             mov.fechaEmision ? mov.emision : fecha, mov.id, tipo, mov.producto, mov.unidad, mov.nota,
-                            mov.grifo, mov.placa, mov.observacion,
+                            mov.grifo, mov.placa, observacionResumenPdf(mov.observacion),
                             ...totalesResumen(mov, formatoSoles)
                         ]);
                     });
-                    const subtotal = ['Subtotal', fecha, tipo, `${grupo.producto} ${grupo.unidad}`];
-                    if (contexto.porClasificacion) subtotal.push(grupo.clasificacion);
-                    subtotal.push(textoMovimientos(grupo.numeroMovimientos));
+                    const subtotal = [
+                        { texto: 'Subtotal' }, { texto: fecha }, { texto: tipo, color: coloresEtiquetasPdf.get(tipo) },
+                        { texto: `${grupo.producto} ${grupo.unidad}` }
+                    ];
+                    if (contexto.porClasificacion) {
+                        subtotal.push({ texto: grupo.clasificacion, color: coloresEtiquetasPdf.get(grupo.clasificacion) });
+                    }
+                    subtotal.push({ texto: textoMovimientos(grupo.numeroMovimientos) });
                     detalle.push([
-                        { content: subtotal.join(' · '), colSpan: 9 },
+                        {
+                            content: subtotal.map(({ texto }) => texto).join(' · '),
+                            colSpan: 9,
+                            palabras: subtotal.flatMap(({ texto, color }, index) => [
+                                ...(index ? [[{ texto: '·' }]] : []),
+                                ...texto.split(' ').map((palabra) => [{ texto: palabra, color }])
+                            ])
+                        },
                         ...totalesResumen(grupo, formatoSoles)
                     ]);
                 });
@@ -508,10 +613,25 @@
                     columnStyles: Object.fromEntries([25, 13, 17, 39, 11, 21, 26, 24, 51, 21, 23]
                         .map((cellWidth, column) => [column, { cellWidth, ...(column >= 9 ? { halign: 'right' } : {}) }])),
                     didParseCell: (data) => {
-                        if (data.section === 'body' && data.row.raw[0].colSpan === 9) {
-                            data.cell.styles.fillColor = [221, 235, 248];
-                            data.cell.styles.fontStyle = 'bold';
+                        if (data.section !== 'body') return;
+                        const { cell, column } = data;
+                        if (data.row.raw[0].colSpan === 9) {
+                            cell.styles.fillColor = [221, 235, 248];
+                            cell.styles.fontStyle = 'bold';
+                        } else if (column.index === 2) {
+                            resaltarEtiquetaPdf(cell);
                         }
+                        if (!cell.raw.palabras) return;
+                        cell.styles.overflow = (_text, ancho) => {
+                            const lineas = ajustarTextoPdf(doc, cell.raw.palabras, cell.styles, ancho);
+                            textosDetalle.set(cell.raw, { lineas, siguiente: 0 });
+                            // AutoTable pagina por cantidad de líneas. El texto se dibuja con sus estilos en didDrawCell.
+                            return lineas.map(() => '');
+                        };
+                    },
+                    didDrawCell: ({ cell }) => {
+                        const texto = textosDetalle.get(cell.raw);
+                        if (texto && cell.text.length) dibujarTextoPdf(doc, cell, texto);
                     }
                 });
 
@@ -539,6 +659,7 @@
                             const { clase } = contexto.consolidadoDuenos[data.row.index];
                             if (clase === 'subtotal') Object.assign(data.cell.styles, estilosResumen.subtotal);
                             if (clase === 'clasificacion' && data.column.index === 0) data.cell.styles.textColor = [84, 101, 122];
+                            if (clase === 'clasificacion' && data.column.index === 1) resaltarEtiquetaPdf(data.cell);
                         }
                     });
                 }
