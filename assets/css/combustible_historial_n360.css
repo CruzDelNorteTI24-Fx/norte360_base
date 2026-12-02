@@ -438,6 +438,14 @@ body:has(.comb-apuntes-dialog[open]) {
     font-weight: 700;
 }
 
+.comb-resumen-duenos .comb-resumen-fila--clasificacion td:first-child {
+    color: #54657a;
+}
+
+.comb-resumen-duenos .comb-resumen-fila--clasificacion td:nth-child(2) {
+    padding-inline-start: 1rem;
+}
+
 .comb-resumen-wrap .stock-table .comb-resumen-fila--acumulado td {
     background: #1e415a;
     color: white;

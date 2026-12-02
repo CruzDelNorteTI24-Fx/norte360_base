@@ -285,22 +285,40 @@
         destino.monto += origen.monto;
     };
 
-    const consolidarDuenos = (movimientos) => {
+    const filasConsolidadoDuenos = (movimientos, porClasificacion) => {
         const totales = new Map();
-        for (const { dueno, unidad, numeroMovimientos, cantidad, monto } of movimientos) {
-            if (!totales.has(dueno)) totales.set(dueno, { dueno, numeroMovimientos: 0, cantidad: 0, monto: 0 });
+        for (const { dueno, clasificacion, unidad, numeroMovimientos, cantidad, monto } of movimientos) {
+            if (!totales.has(dueno)) {
+                totales.set(dueno, { dueno, numeroMovimientos: 0, cantidad: 0, monto: 0, clasificaciones: new Map() });
+            }
+            const total = totales.get(dueno);
             const enGalones = unidadesGalon.has(normalize(unidad).replace(/\.$/, ''));
-            acumularTotales(totales.get(dueno), { numeroMovimientos, cantidad: enGalones ? cantidad : 0, monto });
+            const valores = { numeroMovimientos, cantidad: enGalones ? cantidad : 0, monto };
+            acumularTotales(total, valores);
+            if (porClasificacion) {
+                if (!total.clasificaciones.has(clasificacion)) {
+                    total.clasificaciones.set(clasificacion, { numeroMovimientos: 0, cantidad: 0, monto: 0 });
+                }
+                acumularTotales(total.clasificaciones.get(clasificacion), valores);
+            }
         }
-        return Array.from(totales.values()).sort((a, b) =>
+        const ordenados = Array.from(totales.values()).sort((a, b) =>
             Number(!a.dueno) - Number(!b.dueno) || a.dueno.localeCompare(b.dueno, 'es-PE'));
+        return ordenados.flatMap((total) => {
+            const dueno = total.dueno || 'Sin dueño';
+            const celdas = (grupo, clasificacion) => [
+                dueno,
+                ...(porClasificacion ? [clasificacion] : []),
+                formatoMovimientos.format(grupo.numeroMovimientos),
+                ...totalesResumen(grupo, formatoSoles)
+            ];
+            const detalle = Array.from(total.clasificaciones).sort(([a], [b]) => a.localeCompare(b, 'es-PE'));
+            return [
+                { clase: porClasificacion ? 'subtotal' : '', celdas: celdas(total, 'Total del dueño') },
+                ...detalle.map(([clasificacion, grupo]) => ({ clase: 'clasificacion', celdas: celdas(grupo, clasificacion) }))
+            ];
+        });
     };
-
-    const celdasConsolidadoDuenos = (total) => [
-        total.dueno || 'Sin dueño',
-        formatoMovimientos.format(total.numeroMovimientos),
-        ...totalesResumen(total, formatoSoles)
-    ];
 
     const agruparResumen = (movimientos, porClasificacion = false) => {
         const grupos = new Map();
@@ -498,6 +516,8 @@
                 });
 
                 if (contexto.consolidadoDuenos.length) {
+                    const columnas = ['Dueño', ...(contexto.porClasificacion ? ['Clasificación'] : []), 'Movimientos', 'Galones', 'Importe (S/)'];
+                    const columnaMovimientos = columnas.length - 3;
                     let y = doc.lastAutoTable.finalY + 8;
                     if (y + 24 > doc.internal.pageSize.getHeight() - layout.margin.bottom) {
                         doc.addPage();
@@ -507,12 +527,18 @@
                     doc.autoTable({
                         ...layout,
                         startY: y + 5,
-                        head: [['Dueño', 'Movimientos', 'Galones', 'Importe (S/)']],
-                        body: contexto.consolidadoDuenos.map(celdasConsolidadoDuenos),
+                        head: [columnas],
+                        body: contexto.consolidadoDuenos.map((fila) => fila.celdas),
                         columnStyles: {
-                            1: { halign: 'right', cellWidth: 40 },
-                            2: { halign: 'right', cellWidth: 40 },
-                            3: { halign: 'right', cellWidth: 48 }
+                            [columnaMovimientos]: { halign: 'right', cellWidth: 40 },
+                            [columnaMovimientos + 1]: { halign: 'right', cellWidth: 40 },
+                            [columnaMovimientos + 2]: { halign: 'right', cellWidth: 48 }
+                        },
+                        didParseCell: (data) => {
+                            if (data.section !== 'body') return;
+                            const { clase } = contexto.consolidadoDuenos[data.row.index];
+                            if (clase === 'subtotal') Object.assign(data.cell.styles, estilosResumen.subtotal);
+                            if (clase === 'clasificacion' && data.column.index === 0) data.cell.styles.textColor = [84, 101, 122];
                         }
                     });
                 }
@@ -583,20 +609,21 @@
                     cell.textContent = 'Sin movimientos para estos filtros.';
                 }
             }
-            consolidadoDuenos = panelDuenos.hidden ? [] : consolidarDuenos(seleccion);
+            consolidadoDuenos = panelDuenos.hidden ? [] : filasConsolidadoDuenos(seleccion, porClasificacion);
             if (!panelDuenos.hidden) {
                 tablaDuenos.replaceChildren();
-                for (const total of consolidadoDuenos) {
+                for (const { clase, celdas } of consolidadoDuenos) {
                     const fila = tablaDuenos.insertRow();
-                    celdasConsolidadoDuenos(total).forEach((texto, index) => {
+                    if (clase) fila.className = `comb-resumen-fila--${clase}`;
+                    celdas.forEach((texto, index) => {
                         const cell = fila.insertCell();
                         cell.textContent = texto;
-                        if (index > 0) cell.className = 'stock-num';
+                        if (index >= celdas.length - 3) cell.className = 'stock-num';
                     });
                 }
                 if (!consolidadoDuenos.length) {
                     const cell = tablaDuenos.insertRow().insertCell();
-                    cell.colSpan = 4;
+                    cell.colSpan = porClasificacion ? 5 : 4;
                     cell.textContent = 'Sin movimientos para estos filtros.';
                 }
             }
