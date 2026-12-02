@@ -394,6 +394,10 @@ body:has(.comb-apuntes-dialog[open]) {
     min-width: 0;
 }
 
+.comb-resumen-duenos {
+    grid-column: 1 / -1;
+}
+
 .comb-resumen-grid h3 {
     margin: 0 0 6px;
     font-size: 1rem;

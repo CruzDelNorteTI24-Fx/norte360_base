@@ -230,9 +230,10 @@
     };
 
     const tipoResumen = { ENTRADA: 'Entrada', SALIDA: 'Salida' };
+    const unidadesGalon = new Set(['gln', 'gal', 'galon', 'galones']);
     const formatoCantidad = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
     const formatoImporte = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
-    const formatoImportePdf = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const formatoSoles = new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN', currencyDisplay: 'narrowSymbol' });
     const formatoMovimientos = new Intl.NumberFormat('es-PE');
     const formatoMes = new Intl.DateTimeFormat('es-PE', { month: 'long', year: 'numeric', timeZone: 'UTC' });
     const fechaResumen = (iso) => iso ? iso.split('-').reverse().join('/') : 'Sin emisión';
@@ -247,12 +248,13 @@
             && row.getClientRects().length > 0
             && window.getComputedStyle(row).visibility === 'visible');
 
-    const movimientosResumen = (porClasificacion) => filasVisiblesHistorial()
+    const movimientosResumen = (porClasificacion, porDuenos) => filasVisiblesHistorial()
         .filter((row) => Object.hasOwn(tipoResumen, row.dataset.tipo))
         .map((row) => {
             const { tipo, fechaEmision, productoId, cantidad, monto } = row.dataset;
             const cells = row.children;
             const categoria = porClasificacion ? row.querySelector('[data-comb-classification-column]') : null;
+            const dueno = porDuenos ? clean(row.querySelector('[data-comb-owner-column]')?.textContent) : '';
             return {
                 id: Number(cells[0].textContent),
                 tipo,
@@ -265,6 +267,7 @@
                 nota: getCellExportText(cells[3]),
                 grifo: clean(cells[4].textContent),
                 placa: clean(cells[7].textContent),
+                dueno: dueno === '—' || dueno === '-' ? '' : dueno,
                 observacion: getCellExportText(cells[13]),
                 numeroMovimientos: 1,
                 // Los enteros conservan los decimales de las columnas MySQL al sumar.
@@ -281,6 +284,23 @@
         destino.cantidad += origen.cantidad;
         destino.monto += origen.monto;
     };
+
+    const consolidarDuenos = (movimientos) => {
+        const totales = new Map();
+        for (const { dueno, unidad, numeroMovimientos, cantidad, monto } of movimientos) {
+            if (!totales.has(dueno)) totales.set(dueno, { dueno, numeroMovimientos: 0, cantidad: 0, monto: 0 });
+            const enGalones = unidadesGalon.has(normalize(unidad).replace(/\.$/, ''));
+            acumularTotales(totales.get(dueno), { numeroMovimientos, cantidad: enGalones ? cantidad : 0, monto });
+        }
+        return Array.from(totales.values()).sort((a, b) =>
+            Number(!a.dueno) - Number(!b.dueno) || a.dueno.localeCompare(b.dueno, 'es-PE'));
+    };
+
+    const celdasConsolidadoDuenos = (total) => [
+        total.dueno || 'Sin dueño',
+        formatoMovimientos.format(total.numeroMovimientos),
+        ...totalesResumen(total, formatoSoles)
+    ];
 
     const agruparResumen = (movimientos, porClasificacion = false) => {
         const grupos = new Map();
@@ -425,7 +445,7 @@
                     startY: 70,
                     head: [columnasResumen],
                     body: filasResumen.map(({ texto, grupo }) => grupo
-                        ? [texto, tipoResumen[grupo.tipo], ...celdasResumen(grupo, contexto.porClasificacion, formatoImportePdf)]
+                        ? [texto, tipoResumen[grupo.tipo], ...celdasResumen(grupo, contexto.porClasificacion, formatoSoles)]
                         : [{ content: texto, colSpan: numeroColumnas }]),
                     columnStyles: {
                         [numeroColumnas - 3]: { halign: 'right' },
@@ -447,7 +467,7 @@
                         detalle.push([
                             mov.fechaEmision ? mov.emision : fecha, mov.id, tipo, mov.producto, mov.unidad, mov.nota,
                             mov.grifo, mov.placa, mov.observacion,
-                            ...totalesResumen(mov, formatoImportePdf)
+                            ...totalesResumen(mov, formatoSoles)
                         ]);
                     });
                     const subtotal = ['Subtotal', fecha, tipo, `${grupo.producto} ${grupo.unidad}`];
@@ -455,7 +475,7 @@
                     subtotal.push(textoMovimientos(grupo.numeroMovimientos));
                     detalle.push([
                         { content: subtotal.join(' · '), colSpan: 9 },
-                        ...totalesResumen(grupo, formatoImportePdf)
+                        ...totalesResumen(grupo, formatoSoles)
                     ]);
                 });
                 doc.addPage();
@@ -476,6 +496,26 @@
                         }
                     }
                 });
+
+                if (contexto.consolidadoDuenos.length) {
+                    let y = doc.lastAutoTable.finalY + 8;
+                    if (y + 24 > doc.internal.pageSize.getHeight() - layout.margin.bottom) {
+                        doc.addPage();
+                        y = 36;
+                    }
+                    titulo('Consolidado por dueño', y);
+                    doc.autoTable({
+                        ...layout,
+                        startY: y + 5,
+                        head: [['Dueño', 'Movimientos', 'Galones', 'Importe (S/)']],
+                        body: contexto.consolidadoDuenos.map(celdasConsolidadoDuenos),
+                        columnStyles: {
+                            1: { halign: 'right', cellWidth: 40 },
+                            2: { halign: 'right', cellWidth: 40 },
+                            3: { halign: 'right', cellWidth: 48 }
+                        }
+                    });
+                }
             }
         });
         const sufijo = (report.fileBase || '').replace(/^Movimientos_Combustible_/, '');
@@ -495,9 +535,12 @@
         const status = dialog.querySelector('[data-comb-resumen-status]');
         const error = dialog.querySelector('[data-comb-resumen-error]');
         const paneles = Array.from(dialog.querySelectorAll('[data-comb-resumen-panel]'));
+        const panelDuenos = dialog.querySelector('[data-comb-resumen-duenos]');
+        const tablaDuenos = panelDuenos.querySelector('tbody');
         let movimientos = [];
         let grupos = [];
         let secciones = [];
+        let consolidadoDuenos = [];
         let porClasificacion = false;
         let exportando = false;
 
@@ -540,6 +583,23 @@
                     cell.textContent = 'Sin movimientos para estos filtros.';
                 }
             }
+            consolidadoDuenos = panelDuenos.hidden ? [] : consolidarDuenos(seleccion);
+            if (!panelDuenos.hidden) {
+                tablaDuenos.replaceChildren();
+                for (const total of consolidadoDuenos) {
+                    const fila = tablaDuenos.insertRow();
+                    celdasConsolidadoDuenos(total).forEach((texto, index) => {
+                        const cell = fila.insertCell();
+                        cell.textContent = texto;
+                        if (index > 0) cell.className = 'stock-num';
+                    });
+                }
+                if (!consolidadoDuenos.length) {
+                    const cell = tablaDuenos.insertRow().insertCell();
+                    cell.colSpan = 4;
+                    cell.textContent = 'Sin movimientos para estos filtros.';
+                }
+            }
             status.textContent = textoMovimientos(seleccion.length);
             pdf.disabled = exportando || !grupos.length;
             error.hidden = true;
@@ -547,7 +607,8 @@
 
         open.addEventListener('click', () => {
             porClasificacion = Boolean(showClassification?.checked);
-            movimientos = movimientosResumen(porClasificacion);
+            panelDuenos.hidden = !showOwners?.checked;
+            movimientos = movimientosResumen(porClasificacion, !panelDuenos.hidden);
             filtroClasificacion.hidden = !porClasificacion;
             dialog.classList.toggle('comb-resumen-dialog--clasificacion', porClasificacion);
             columnasClasificacion.forEach((columna) => { columna.hidden = !porClasificacion; });
@@ -608,7 +669,7 @@
             exportando = true;
             pdf.disabled = true;
             try {
-                await exportResumenPdf(grupos, secciones, { filtros, alcance, porClasificacion });
+                await exportResumenPdf(grupos, secciones, { filtros, alcance, porClasificacion, consolidadoDuenos });
             } catch (exception) {
                 console.error(exception);
                 error.textContent = 'No se pudo generar el PDF del resumen.';
