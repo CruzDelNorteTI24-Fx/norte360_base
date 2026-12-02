@@ -123,6 +123,10 @@ if ($canManageReports && empty($_SESSION['pje_report_csrf'])) {
                 <button class="stock-btn stock-btn--primary" type="button" data-pje-summary-pdf>
                     <i class="bi bi-file-earmark-pdf"></i> Descargar PDF
                 </button>
+                <label class="stock-btn stock-btn--soft">
+                    <input type="checkbox" class="form-check-input m-0" autocomplete="off" data-pje-incluir-detalle>
+                    Incluir detalle de peajes
+                </label>
                 <button class="stock-btn pje-btn--excel" type="button" data-pje-summary-excel>
                     <i class="bi bi-file-earmark-excel"></i> Descargar Excel
                 </button>
@@ -434,8 +438,9 @@ window.N360_PEAJES_PROVEEDOR = {
 <script src="<?= pje_h(n360_asset('assets/js/formatos/plantillas/n360_pdf_a4.js')) ?>"></script>
 <script src="<?= pje_h(n360_asset('assets/js/formatos/reportes/peajes_resumen_placas_pdf.js')) ?>&amp;pje=banco-menos-peajes-1"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="<?= pje_h(n360_asset('assets/js/formatos/reportes/peajes_resumen_placas_excel.js')) ?>&amp;pje=conciliacion-grupos-1"></script>
-<script src="<?= pje_h(n360_asset('assets/js/peajes_conciliacion.js')) ?>&amp;pje=banco-menos-peajes-1"></script>
+<script src="<?= pje_h(n360_asset('assets/js/formatos/reportes/peajes_detalle_excel.js')) ?>&amp;pje=detalle-1"></script>
+<script src="<?= pje_h(n360_asset('assets/js/formatos/reportes/peajes_resumen_placas_excel.js')) ?>&amp;pje=detalle-1"></script>
+<script src="<?= pje_h(n360_asset('assets/js/peajes_conciliacion.js')) ?>&amp;pje=detalle-1"></script>
 <script src="<?= pje_h(n360_asset('assets/js/peajes_reporte_placas.js')) ?>&amp;pje=report-excel-2"></script>
 <script src="<?= pje_h(n360_asset('assets/js/header_n360.js')) ?>"></script>
 <script src="<?= pje_h(n360_asset('assets/js/sidebar_n360.js')) ?>"></script>

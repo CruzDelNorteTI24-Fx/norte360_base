@@ -117,6 +117,9 @@ $toRow = min($offset + $perPage, $totalRows);
                 </div>
             </div>
             <div class="stock-hero-actions pje-hero__actions">
+                <button class="stock-btn pje-btn--excel" type="button" data-pje-index-excel>
+                    <i class="bi bi-file-earmark-excel"></i> Descargar Excel
+                </button>
                 <a class="stock-btn stock-btn--soft" href="<?= pje_h('resumen_placas.php?' . pje_query(['page' => null])) ?>">
                     <i class="bi bi-bus-front-fill"></i> Resumen por placa
                 </a>
@@ -316,6 +319,11 @@ $toRow = min($offset + $perPage, $totalRows);
 </main>
 
 <?php n360_render_footer(); ?>
+<script type="application/json" data-pje-index-filters><?= json_encode(
+    $filters, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
+) ?></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="<?= pje_h(n360_asset('assets/js/formatos/reportes/peajes_detalle_excel.js')) ?>&amp;pje=detalle-1"></script>
 <script src="<?= pje_h(n360_asset('assets/js/header_n360.js')) ?>"></script>
 <script src="<?= pje_h(n360_asset('assets/js/sidebar_n360.js')) ?>"></script>
 </body>

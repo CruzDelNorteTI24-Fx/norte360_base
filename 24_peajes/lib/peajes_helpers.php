@@ -242,14 +242,8 @@ function pje_count_rows(mysqli $conn, array $filters): int {
     return (int)($row['total'] ?? 0);
 }
 
-function pje_fetch_rows(mysqli $conn, array $filters, int $limit, int $offset): array {
-    $where = pje_where($filters);
-    $params = $where['params'];
-    $types = $where['types'] . 'ii';
-    $params[] = $limit;
-    $params[] = $offset;
-
-    return pje_fetch_all($conn, "
+function pje_rows_sql(string $where, string $join): string {
+    return "
         SELECT
             p.clm_pje_id,
             p.`clm_pje_AÑO` AS anio,
@@ -278,11 +272,16 @@ function pje_fetch_rows(mysqli $conn, array $filters, int $limit, int $offset): 
             pl.`clm_placas_DUEÑO` AS dueno,
             pl.`clm_placas_TIPO_VEHÍCULO` AS tipo_vehiculo
         FROM tb_peajes p
-        " . pje_join_placas_sql() . "
-        WHERE {$where['sql']}
+        $join
+        WHERE $where
         ORDER BY p.clm_pje_FECHA DESC, p.clm_pje_id DESC
-        LIMIT ? OFFSET ?
-    ", $types, $params);
+    ";
+}
+
+function pje_fetch_rows(mysqli $conn, array $filters, int $limit, int $offset): array {
+    $where = pje_where($filters);
+    $sql = pje_rows_sql($where['sql'], pje_join_placas_sql()) . ' LIMIT ? OFFSET ?';
+    return pje_fetch_all($conn, $sql, $where['types'] . 'ii', [...$where['params'], $limit, $offset]);
 }
 
 function pje_fetch_plate_summary(mysqli $conn, array $filters): array {

@@ -24,7 +24,9 @@
             throw new Error('No se cargo el generador de Excel. Recarga la pagina.');
         }
         const rows = Array.isArray(report.rows) ? report.rows : [];
-        if (!rows.length && !report.conciliacion) throw new Error('No hay datos para exportar con los filtros actuales.');
+        if (!rows.length && !report.conciliacion && !report.detallePeajes?.length) {
+            throw new Error('No hay datos para exportar con los filtros actuales.');
+        }
         const filters = report.filters || {};
         const kpis = report.kpis || {};
         const supplier = report.proveedor;
@@ -89,6 +91,9 @@
             const sheet = addSheet(workbook, 'Conciliación bancaria', [groupHead, headers, ...reconciliationRows],
                 [28, 14, 22, 14, 19, 19, 19], moneyColumns, 1);
             sheet['!merges'] = merges;
+        }
+        if (report.detallePeajes?.length) {
+            window.N360PeajesDetalleExcel.append(workbook, report.detallePeajes);
         }
         const range = `${text(filters.desde)}_${text(filters.hasta)}`.replace(/[^0-9_-]/g, '');
         const scope = supplier ? String(supplier.ruc).replace(/[^0-9]/g, '') : 'general';

@@ -7,6 +7,7 @@
     if (!report || !pdf || !excel) return;
 
     const checkbox = document.querySelector('[data-pje-conciliacion]');
+    const detailCheckbox = document.querySelector('[data-pje-incluir-detalle]');
     const dialog = document.querySelector('[data-pje-conciliacion-dialog]');
     const headers = ['Período', 'Reg. peajes', 'Total detracciones', 'Mov. banco', 'Cargos BN', 'Abonos BN', 'Diferencia'];
     const groups = [
@@ -91,9 +92,12 @@
 
     async function download(button) {
         if (exporting) return;
+        const includeDetail = button === excel && detailCheckbox?.checked;
+        const excelLabel = excel.innerHTML;
         exporting = true;
         pdf.disabled = excel.disabled = true;
         if (checkbox) checkbox.disabled = true;
+        if (detailCheckbox) detailCheckbox.disabled = true;
         try {
             let config = report;
             if (checkbox?.checked) {
@@ -104,6 +108,11 @@
             if (button === pdf) {
                 await window.N360PeajesPDF.export(config, pdf);
             } else {
+                if (includeDetail) {
+                    excel.textContent = 'Generando Excel';
+                    const detallePeajes = await window.N360PeajesDetalleExcel.load(report.filters);
+                    config = {...config, detallePeajes};
+                }
                 window.N360PeajesExcel.export(config);
             }
         } catch (error) {
@@ -116,6 +125,8 @@
             exporting = false;
             pdf.disabled = excel.disabled = false;
             if (checkbox) checkbox.disabled = false;
+            if (detailCheckbox) detailCheckbox.disabled = false;
+            if (includeDetail) excel.innerHTML = excelLabel;
         }
     }
 
