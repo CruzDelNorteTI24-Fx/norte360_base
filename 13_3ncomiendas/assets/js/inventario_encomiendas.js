@@ -42,6 +42,7 @@
   const filterForm = root.querySelector('[data-inventory-filters]');
   const searchForm = root.querySelector('[data-inventory-search]');
   const tableBody = root.querySelector('.enc-inventory-table tbody');
+  const paymentPanel = root.querySelector('[data-inventory-payment]');
   const pagers = Array.from(root.querySelectorAll('[data-inventory-pager]'));
   const excelButton = root.querySelector('[data-inventory-excel]');
   const exportStatus = root.querySelector('[data-inventory-export-status]');
@@ -158,6 +159,114 @@
     root.querySelector('[data-inventory-clear-search]').href = clear.toString();
   };
   const addText = (parent, tag, text, cls) => { const child = node(tag, text, cls); parent.append(child); return child; };
+  const paymentStates = new Map([
+    ['pagado', 'paid'],
+    ['cobrado', 'paid'],
+    ['cobrado en sistema', 'paid'],
+    ['cobrado en origen', 'paid'],
+    ['cobrado en destino', 'paid'],
+    ['cobro a destino', 'pending'],
+    ['cobro en destino', 'pending'],
+    ['pendiente de cobro', 'pending'],
+    ['pendiente por cobrar en destino', 'pending'],
+    ['por cobrar en destino', 'pending']
+  ]);
+  const paymentStatus = row => paymentStates.get(normalize(row.estado_pago).replace(/\s+/g, ' '))
+    || paymentStates.get(normalize(row.tipo_pago).replace(/\s+/g, ' '));
+  const paymentAmount = value => {
+    // Total es DECIMAL(18,4). Sumar en unidades de 0.0001 sol conserva toda su precisión.
+    const parts = /^(-?)(\d+)(?:\.(\d{1,4}))?$/.exec(String(value ?? ''));
+    return parts ? BigInt(`${parts[1]}${parts[2]}${(parts[3] || '').padEnd(4, '0')}`) : null;
+  };
+  const paymentMoney = amount => {
+    const negative = amount < 0n;
+    const digits = (negative ? -amount : amount).toString().padStart(5, '0');
+    return valueText(`${negative ? '-' : ''}${digits.slice(0, -4)}.${digits.slice(-4)}`, 'total');
+  };
+  const paymentTotals = () => ({ shipments: 0, issued: 0n, paid: 0n, pending: 0n, paidCount: 0, pendingCount: 0 });
+  const countPayment = (totals, amount, status) => {
+    totals.shipments++;
+    totals.issued += amount;
+    if (status === 'paid') {
+      totals.paidCount++;
+      totals.paid += amount;
+    } else if (status === 'pending') {
+      totals.pendingCount++;
+      totals.pending += amount;
+    }
+  };
+  const percentFormat = new Intl.NumberFormat('es-PE', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const shipmentCount = count => `${numberText(count)} ${count === 1 ? 'envío' : 'envíos'}`;
+  const renderPaymentSummary = matches => {
+    const summary = paymentTotals();
+    const offices = new Map();
+    let missingAmounts = 0;
+    matches.forEach(({ row }) => {
+      if (row.tipo_origen !== 'KUPOS') return;
+      const name = String(row.oficina_destino ?? '').trim().replace(/\s+/g, ' ');
+      const key = name.toLocaleLowerCase('es');
+      if (!offices.has(key)) offices.set(key, { name, ...paymentTotals() });
+      const status = paymentStatus(row);
+      const amount = paymentAmount(row.total);
+      missingAmounts += Number(amount === null);
+      countPayment(summary, amount ?? 0n, status);
+      countPayment(offices.get(key), amount ?? 0n, status);
+    });
+
+    const message = paymentPanel.querySelector('[data-payment-status]');
+    paymentPanel.querySelector('[data-payment-content]').hidden = !summary.shipments;
+    message.hidden = !!summary.shipments;
+    message.textContent = summary.shipments ? '' : config.load_error
+      ? 'No se pudo calcular el resumen. Vuelve a buscar.' : 'No hay envíos Kupos para la consulta actual.';
+    if (!summary.shipments) return;
+
+    const updateCard = (key, amount, detail) => {
+      paymentPanel.querySelector(`[data-payment-value=${key}]`).textContent = amount === null ? '—' : paymentMoney(amount);
+      paymentPanel.querySelector(`[data-payment-detail=${key}]`).textContent = detail;
+    };
+    const countShare = (count, total) => `${shipmentCount(count)} · ${percentFormat.format(count / total)}`;
+    updateCard('issued', summary.issued, shipmentCount(summary.shipments));
+    updateCard('paid', summary.paid, countShare(summary.paidCount, summary.shipments));
+    updateCard('pending', summary.pending, countShare(summary.pendingCount, summary.shipments));
+
+    const ranking = Array.from(offices.values()).sort((a, b) => {
+      if (a.pending !== b.pending) return a.pending > b.pending ? -1 : 1;
+      return (a.name || 'Sin oficina informada').localeCompare(b.name || 'Sin oficina informada', 'es');
+    });
+    const leaders = ranking.filter(office => office.name && office.pending > 0n).slice(0, 2);
+    [1, 2].forEach(rank => {
+      const office = leaders[rank - 1];
+      updateCard(`office${rank}`, office?.pending ?? null, office
+        ? `${office.name} · ${countShare(office.pendingCount, office.shipments)}`
+        : 'Sin oficina con saldo pendiente');
+    });
+
+    const notes = [];
+    const unclassified = summary.shipments - summary.paidCount - summary.pendingCount;
+    if (unclassified) notes.push(`Estado de cobro sin clasificar en ${shipmentCount(unclassified)}. Sus importes se incluyen en el total emitido.`);
+    if (missingAmounts) notes.push(`Importe sin informar en ${shipmentCount(missingAmounts)}.`);
+    const note = paymentPanel.querySelector('[data-payment-note]');
+    note.textContent = notes.join(' ');
+    note.hidden = !notes.length;
+
+    const fragment = document.createDocumentFragment();
+    ranking.forEach((office, index) => {
+      const tr = node('tr');
+      addText(tr, 'td', numberText(index + 1));
+      addText(tr, 'th', office.name || 'Sin oficina informada').scope = 'row';
+      addText(tr, 'td', numberText(office.shipments));
+      addText(tr, 'td', numberText(office.paidCount));
+      addText(tr, 'td', numberText(office.pendingCount));
+      const share = office.pendingCount / office.shipments;
+      const percent = addText(tr, 'td', percentFormat.format(share), 'enc-payment-percent');
+      percent.style.setProperty('--enc-payment-share', `${share * 100}%`);
+      addText(tr, 'td', paymentMoney(office.issued));
+      addText(tr, 'td', paymentMoney(office.paid));
+      addText(tr, 'td', paymentMoney(office.pending), office.pending > 0n ? 'enc-payment-balance' : '');
+      fragment.append(tr);
+    });
+    paymentPanel.querySelector('[data-payment-ranking]').replaceChildren(fragment);
+  };
   const appendRow = row => {
     const tr = node('tr'); tr.dataset.inventoryRow = row.id;
     const cells = Array.from({ length: 8 }, () => { const td = node('td'); tr.append(td); return td; });
@@ -199,7 +308,7 @@
         const b = addText(nav, 'button', label); b.type = 'button'; b.disabled = disabled;
         if (current) b.setAttribute('aria-current', 'page');
         b.setAttribute('aria-label', /^\d+$/.test(label) ? `Ir a página ${target}` : label);
-        b.addEventListener('click', () => { page = target; render(); pagers[index].querySelector('[aria-current=page]')?.focus({ preventScroll: true }); });
+        b.addEventListener('click', () => { page = target; renderPage(); pagers[index].querySelector('[aria-current=page]')?.focus({ preventScroll: true }); });
       };
       button('Anterior', page - 1, page === 1);
       const numbers = [...new Set([1, pages, page - 1, page, page + 1])].filter(n => n >= 1 && n <= pages).sort((a, b) => a - b);
@@ -209,9 +318,17 @@
         const jump = addText(pager, 'form', undefined, 'enc-pager__jump'); const label = addText(jump, 'label', 'Ir a página ');
         const input = addText(label, 'input'); input.type = 'number'; input.min = '1'; input.max = String(pages); input.value = page; input.required = true; input.setAttribute('aria-label', 'Número de página');
         const go = addText(jump, 'button', 'Ir', 'stock-btn stock-btn--soft stock-btn--sm'); go.type = 'submit';
-        jump.addEventListener('submit', event => { event.preventDefault(); page = Math.min(pages, Math.max(1, Number(input.value) || 1)); render(); });
+        jump.addEventListener('submit', event => { event.preventDefault(); page = Math.min(pages, Math.max(1, Number(input.value) || 1)); renderPage(); });
       }
     });
+  };
+  const renderPage = (values = currentFilters()) => {
+    page = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
+    const fragment = document.createDocumentFragment();
+    filtered.slice((page - 1) * pageSize, page * pageSize).forEach(({ row }) => fragment.append(appendRow(row)));
+    if (!filtered.length) { const tr = node('tr'); const td = addText(tr, 'td', config.load_error ? 'La búsqueda no pudo completarse. Vuelve a buscar.' : records.length ? 'No hay encomiendas para estos filtros. Puedes limpiarlos sin repetir la búsqueda.' : 'No hay encomiendas para esta búsqueda.', 'enc-inventory-empty'); td.colSpan = 8; fragment.append(tr); }
+    tableBody.replaceChildren(fragment); excelButton.disabled = !filtered.length;
+    exportStatus.textContent = ''; renderPagers(); syncLocation(values);
   };
   const render = () => {
     const values = currentFilters();
@@ -225,18 +342,14 @@
       if (!Object.keys(multiFields).every(field => !values[field].length || values[field].some(value => value === missing ? row[field] === null || row[field] === '' : String(row[field]) === value))) return false;
       return Object.entries(fieldMap).every(([filter, field]) => !values[filter] || (values[filter] === missing ? row[field] === null || row[field] === '' : String(row[field]) === values[filter]));
     });
-    page = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
     const counts = { total: filtered.length, articulos: 0, rezagados: 0, kupos: 0 };
     filtered.forEach(({ row }) => { counts.articulos += Number(row.articulos) || 0; counts.rezagados += Number(row.revision_estado === 'REZAGADO'); counts.kupos += Number(row.tipo_origen === 'KUPOS'); });
     Object.entries(counts).forEach(([key, value]) => { root.querySelector(`[data-inventory-kpi=${key}]`).textContent = numberText(value); });
     root.querySelector('[data-inventory-count]').textContent = `${numberText(filtered.length)} de ${numberText(records.length)} envíos cargados`;
     const active = Object.values(values).filter(value => Array.isArray(value) ? value.length > 0 : !!value).length + Number(filterForm.elements.archivados.checked);
     root.querySelector('[data-inventory-filter-count]').textContent = active ? `${active} ${active === 1 ? 'filtro aplicado' : 'filtros aplicados'}` : 'Todos los resultados cargados';
-    const fragment = document.createDocumentFragment();
-    filtered.slice((page - 1) * pageSize, page * pageSize).forEach(({ row }) => fragment.append(appendRow(row)));
-    if (!filtered.length) { const tr = node('tr'); const td = addText(tr, 'td', config.load_error ? 'La búsqueda no pudo completarse. Vuelve a buscar.' : records.length ? 'No hay encomiendas para estos filtros. Puedes limpiarlos sin repetir la búsqueda.' : 'No hay encomiendas para esta búsqueda.', 'enc-inventory-empty'); td.colSpan = 8; fragment.append(tr); }
-    tableBody.replaceChildren(fragment); excelButton.disabled = !filtered.length;
-    exportStatus.textContent = ''; renderPagers(); syncLocation(values);
+    renderPaymentSummary(filtered);
+    renderPage(values);
   };
   filterForm.addEventListener('submit', event => event.preventDefault());
   filterForm.addEventListener('change', event => { if (!event.target.closest('[data-inventory-multi]')) applyLocalFilters(); });
@@ -482,6 +595,9 @@
       td.colSpan = 8; td.className = 'enc-inventory-empty'; td.textContent = message; tr.append(td); tbody.replaceChildren(tr);
     }
     root.querySelectorAll('[data-inventory-kpi]').forEach(kpi => { kpi.textContent = '-'; });
+    const paymentContent = root.querySelector('[data-payment-content]'); if (paymentContent) paymentContent.hidden = true;
+    const paymentStatus = root.querySelector('[data-payment-status]');
+    if (paymentStatus) { paymentStatus.hidden = false; paymentStatus.textContent = 'No se pudo mostrar el resumen de cobros.'; }
     const count = root.querySelector('[data-inventory-count]'); if (count) count.textContent = 'No se pudo cargar';
     const button = root.querySelector('[data-inventory-excel]'); if (button) button.disabled = true;
     const status = root.querySelector('[data-inventory-export-status]'); if (status) { status.setAttribute('role', 'alert'); status.textContent = message; }

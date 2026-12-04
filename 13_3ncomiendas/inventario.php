@@ -67,6 +67,42 @@ enc_inventory_page_start('Inventario de encomiendas','Inventario');
 </fieldset></div>
 <div class="enc-local-filter-footer"><label><input type="checkbox" name="archivados" value="1"> Incluir retirados de manifiestos</label><button type="button" class="stock-btn stock-btn--soft" data-inventory-clear-filters><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Limpiar filtros</button></div>
 </form></details></section>
+<section class="enc-panel enc-payment-panel" aria-labelledby="encPaymentTitle" data-inventory-payment>
+    <header class="enc-panel__head"><div><h2 id="encPaymentTitle">Resumen de cobros</h2><p>Envíos Kupos según los filtros aplicados</p></div></header>
+    <p class="enc-payment-status" data-payment-status role="status">Cargando resumen…</p>
+    <div data-payment-content hidden>
+        <div class="enc-inventory-summary enc-payment-kpis">
+            <article><span>Total emitido</span><strong data-payment-value="issued"></strong><small data-payment-detail="issued"></small></article>
+            <article class="enc-payment-kpi--paid"><span>Total cobrado</span><strong data-payment-value="paid"></strong><small data-payment-detail="paid"></small></article>
+            <article class="enc-payment-kpi--pending"><span>Monto pendiente de cobro</span><strong data-payment-value="pending"></strong><small data-payment-detail="pending"></small></article>
+            <?php foreach ([1, 2] as $rank): ?>
+            <article class="enc-payment-kpi--office">
+                <span><?= $rank ?>.ª oficina por saldo pendiente</span>
+                <strong data-payment-value="office<?= $rank ?>"></strong>
+                <small data-payment-detail="office<?= $rank ?>"></small>
+            </article>
+            <?php endforeach; ?>
+        </div>
+        <p class="enc-payment-note" data-payment-note hidden></p>
+        <h3 id="encPaymentRankingTitle">Ranking por oficina de destino</h3>
+        <div class="enc-inventory-table-wrap enc-payment-table-wrap" role="region" tabindex="0" aria-labelledby="encPaymentRankingTitle">
+            <table class="stock-table enc-payment-table" aria-labelledby="encPaymentRankingTitle">
+                <thead><tr>
+                    <th scope="col">N.º</th>
+                    <th scope="col">Oficina de destino</th>
+                    <th scope="col">Envíos recibidos</th>
+                    <th scope="col">Envíos cobrados</th>
+                    <th scope="col">Envíos pendientes</th>
+                    <th scope="col">% de envíos pendientes</th>
+                    <th scope="col">Monto total enviado</th>
+                    <th scope="col">Monto cobrado</th>
+                    <th scope="col">Monto a deber pendiente</th>
+                </tr></thead>
+                <tbody data-payment-ranking></tbody>
+            </table>
+        </div>
+    </div>
+</section>
 <section class="enc-panel" data-inventory-results><div class="enc-panel__head"><div><span>Consulta de envíos</span><h2>Encomiendas registradas</h2></div><div class="enc-inventory-result-actions"><span data-inventory-count aria-live="polite">Cargando resultados…</span><button type="button" class="stock-btn stock-btn--soft" data-inventory-excel disabled><i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Exportar Excel</button></div></div>
 <p data-inventory-export-status class="enc-export-status" role="status" aria-live="polite"></p>
 <noscript><p class="stock-alert stock-alert--warning">Activa JavaScript para mostrar, filtrar y paginar los resultados de la búsqueda y exportar a Excel.</p></noscript>

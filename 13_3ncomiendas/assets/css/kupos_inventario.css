@@ -112,6 +112,34 @@ body:has(#encInventoryModal.show)>.modal-backdrop{z-index:10080}
 .enc-local-filter-footer>label{display:flex;align-items:center;gap:8px;color:#526d85;font-size:.82rem}.enc-local-filter-footer input{accent-color:#168fd2}
 .enc-inventory-result-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.enc-inventory-result-actions>span{color:#e0edf7;font-size:.82rem}
 .enc-export-status{font-size:.84rem;color:#235b44;margin:15px 0}.enc-export-status:empty{display:none}
+
+.enc-payment-panel .enc-panel__head h2{margin:0}
+.enc-payment-panel .enc-panel__head p{color:#d1e4f4;font-size:.8rem}
+.enc-payment-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:10px}
+.enc-payment-kpis article{align-content:start;min-width:0;padding:12px;overflow-wrap:anywhere}
+.enc-payment-kpis article strong{font-variant-numeric:tabular-nums}
+.enc-payment-kpis article small{color:#4c657a;font-size:.76rem;line-height:1.4}
+.enc-payment-kpis article.enc-payment-kpi--paid{border-left-color:#218464;background:#f2fbf6}
+.enc-payment-kpis .enc-payment-kpi--paid strong{color:#126047}
+.enc-payment-kpis article.enc-payment-kpi--pending{border-left-color:#b74b40;background:#fff6f4}
+.enc-payment-kpis .enc-payment-kpi--pending strong{color:#9a3026}
+.enc-payment-kpis article.enc-payment-kpi--office{border-left-color:#bc831d;background:#fffbef}
+.enc-payment-status,.enc-payment-note{margin:0;color:#4c657a;font-size:.83rem}
+.enc-payment-note{margin-top:12px}
+.enc-payment-panel h3{margin:16px 0 9px;color:#173951;font-size:.96rem;font-weight:800}
+.enc-payment-table-wrap{overflow:auto;max-height:25rem}
+.enc-payment-table-wrap:focus-visible{outline:3px solid #277fba;outline-offset:2px}
+.stock-table.enc-payment-table{min-width:53rem}
+.enc-payment-table thead th{white-space:normal;vertical-align:middle}
+.enc-payment-table th,.enc-payment-table td{padding:8px 10px;font-size:.77rem}
+.enc-payment-table tbody th{position:static;min-width:9rem;border-bottom:1px solid #eef2f7;background:#fff;color:#26384d;text-transform:none;white-space:normal;overflow-wrap:anywhere}
+.enc-payment-table tbody tr:hover th{background:#f8fbff}
+.enc-payment-table th:first-child,.enc-payment-table td:first-child{text-align:center}
+.enc-payment-table th:nth-child(n+3),.enc-payment-table td:nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
+.enc-payment-table td:nth-child(n+3){white-space:nowrap}
+.stock-table.enc-payment-table tbody td.enc-payment-percent{background-image:linear-gradient(to right,#ffedcf var(--enc-payment-share),transparent var(--enc-payment-share))}
+.stock-table.enc-payment-table tbody td.enc-payment-balance{background:#fff1ee;color:#9a3026;font-weight:800}
+
 .enc-inventory-pager nav{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
 .enc-inventory-pager nav button{min-width:34px;min-height:34px;padding:6px 10px;border:1px solid #d2e2f0;border-radius:7px;background:#fff;color:#1b5278;font-size:.8rem}
 .enc-inventory-pager nav button[aria-current=page]{background:#198ed0;color:#fff;border-color:#198ed0;opacity:1}
