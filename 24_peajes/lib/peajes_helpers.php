@@ -28,6 +28,16 @@ function pje_can_modulo(int $moduleId = 4): bool {
     return in_array($moduleId, array_map('intval', $permisos), true);
 }
 
+function pje_can_import(): bool {
+    return (int)($_SESSION['id_usuario'] ?? 0) > 0 && pje_can_modulo(4)
+        && (pje_is_admin() || ($_SESSION['peajes_puede_importar'] ?? false) === true);
+}
+
+function pje_reference_columns(mysqli $conn): array {
+    return array_column(pje_fetch_all($conn, "SHOW COLUMNS FROM tb_peajes WHERE Field
+        IN ('clm_pje_SERIE_REFERENCIA', 'clm_pje_NUMERO_REFERENCIA')"), 'Field');
+}
+
 function pje_bind_params(mysqli_stmt $stmt, string $types, array &$params): void {
     if ($types === '') {
         return;

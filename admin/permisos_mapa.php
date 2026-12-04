@@ -100,6 +100,11 @@ function n360_ap_view_catalog(): array {
         'module' => 10,
         'desc' => 'Consulta, historiales, PDF y Excel. No permite editar estados, importes ni observaciones.',
     ];
+    $catalog['peajes-importar'] = [
+        'title' => 'Importar peajes',
+        'module' => 4,
+        'desc' => 'Validar e importar comprobantes desde Peajes. Requiere lectura/escritura.',
+    ];
     ksort($catalog);
     return $catalog;
 }

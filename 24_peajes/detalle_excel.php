@@ -103,6 +103,11 @@ try {
     $conn->set_charset('utf8mb4');
 
     if ($databaseColumns) {
+        $referenceColumns = [
+            'clm_pje_SERIE_REFERENCIA' => ['Serie factura referencia'],
+            'clm_pje_NUMERO_REFERENCIA' => ['Número factura referencia'],
+        ];
+        $databaseColumns += array_intersect_key($referenceColumns, array_flip(pje_reference_columns($conn)));
         $fields = array_map(static function (string $column): string {
             $identifier = "p.`$column`";
             return $column === 'clm_pje_RUC' ? "CAST($identifier AS CHAR) AS `clm_pje_RUC`" : $identifier;

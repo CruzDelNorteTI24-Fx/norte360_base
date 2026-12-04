@@ -117,6 +117,11 @@ $toRow = min($offset + $perPage, $totalRows);
                 </div>
             </div>
             <div class="stock-hero-actions pje-hero__actions">
+                <?php if (pje_can_import()): ?>
+                    <a class="stock-btn stock-btn--soft" href="importar.php">
+                        <i class="bi bi-upload"></i> Importar peajes
+                    </a>
+                <?php endif; ?>
                 <label class="stock-btn stock-btn--soft">
                     <input type="checkbox" class="form-check-input m-0" autocomplete="off" data-pje-excel-bd>
                     Formato base de datos

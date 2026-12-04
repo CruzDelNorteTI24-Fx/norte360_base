@@ -178,6 +178,7 @@ if ($fila['web_rol'] === 'Admin') {
 
 $idUsuario = (int)$fila['id_usuario'];
 $_SESSION['conta_bn_puede_importar'] = false;
+$_SESSION['peajes_puede_importar'] = false;
 $stmtPermiso = $conn->prepare('SELECT id_modulo, vista_redirect, tipo_permiso FROM tb_permisos WHERE id_usuario = ?');
 
 if (!$stmtPermiso) {
@@ -205,6 +206,10 @@ while ($permiso = $resPermiso->fetch_assoc()) {
     if ((int)$permiso['id_modulo'] === 12 && $permiso['vista_redirect'] === 'conta-banco-nacion'
         && $permiso['tipo_permiso'] === 'lectura/escritura') {
         $_SESSION['conta_bn_puede_importar'] = true;
+    }
+    if ((int)$permiso['id_modulo'] === 4 && $permiso['vista_redirect'] === 'peajes-importar'
+        && $permiso['tipo_permiso'] === 'lectura/escritura') {
+        $_SESSION['peajes_puede_importar'] = true;
     }
 }
 
