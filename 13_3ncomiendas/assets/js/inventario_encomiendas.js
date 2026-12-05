@@ -131,7 +131,9 @@
     container.querySelector('[data-multi-visible]').addEventListener('click', () => { choices.forEach(choice => { if (!choice.label.hidden) { selected.add(choice.value); choice.checkbox.checked = true; } }); syncCount(); applyLocalFilters(); });
     container.querySelector('[data-multi-clear]').addEventListener('click', () => picker.clear());
     container.addEventListener('keydown', event => { if (event.key === 'Escape') { picker.close(); trigger.focus(); event.stopPropagation(); } });
-    container.addEventListener('focusout', () => { queueMicrotask(() => { if (!container.contains(document.activeElement)) picker.close(); }); });
+    container.addEventListener('focusout', event => {
+      if (event.relatedTarget && !container.contains(event.relatedTarget)) picker.close();
+    });
     syncCount(); searchOptions();
   });
   document.addEventListener('click', event => { if (!event.target.closest('[data-inventory-multi]')) closeMultiPickers(); });
