@@ -25,7 +25,7 @@ function enc_inventory_filters(): array {
     // Solo texto, fechas, origen y contexto de control se aplican a la consulta SQL.
     // Los demás valores inicializan filtros locales del conjunto completo cargado.
     return ['buscar'=>substr($scalar('buscar'),0,180),'origen_registro'=>$source,
-        'revision'=>$revision,'seguimiento'=>substr($scalar('seguimiento'),0,80),
+        'revision'=>$revision,'seguimiento'=>function_exists('mb_substr') ? mb_substr($scalar('seguimiento'),0,80,'UTF-8') : substr($scalar('seguimiento'),0,320),
         'estatus'=>substr($scalar('estatus'),0,50),'pago'=>substr($scalar('pago'),0,50),
         'sucursal'=>$multiple('sucursal'),
         'tipo_envio'=>$shipment,'tipo_pago'=>substr($scalar('tipo_pago'),0,80),

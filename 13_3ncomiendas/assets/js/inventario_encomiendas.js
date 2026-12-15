@@ -46,37 +46,50 @@
   const pagers = Array.from(root.querySelectorAll('[data-inventory-pager]'));
   const excelButton = root.querySelector('[data-inventory-excel]');
   const exportStatus = root.querySelector('[data-inventory-export-status]');
+  const trackingStatus = root.querySelector('[data-tracking-status]');
   const pageSize = 500;
   const missing = '__N360_SIN_DATO__';
   const filterFields = ['tipo_envio', 'pago', 'tipo_pago', 'seguimiento', 'estatus', 'revision'];
   const multiFields = { sucursal: 'Sucursal de origen informada', oficina_destino: 'Oficina de destino' };
   const screenInput = filterForm.elements.texto_pantalla;
   const normalize = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').trim();
-  const screenFields = ['tipo_origen', 'codigo_envio', 'doc_fiscal', 'codigo_control', 'remitente', 'destinatario', 'origen', 'destino', 'sucursal', 'oficina_destino', 'seguimiento', 'estatus', 'estado_pago', 'tipo_pago', 'revision_estado', 'referencia_envio', 'guia_remision', 'numero_operacion', 'fecha', 'total', 'importe_cobrado', 'articulos'];
+  const screenFields = ['tipo_origen', 'codigo_envio', 'doc_fiscal', 'codigo_control', 'remitente', 'destinatario', 'origen', 'destino', 'sucursal', 'oficina_destino', 'seguimiento_visible', 'estatus', 'estado_pago', 'tipo_pago', 'revision_estado', 'referencia_envio', 'guia_remision', 'numero_operacion', 'fecha', 'total', 'importe_cobrado', 'articulos'];
+  const indexRecord = record => {
+    const row = record.row;
+    row.seguimiento_visible = row.seguimiento_manual ?? row.seguimiento;
+    record.screenText = normalize([...screenFields.map(field => row[field]), valueText(row.fecha, 'fecha')].join(' '));
+    return record;
+  };
   const sedeNames = new Map(config.sedes.map(sede => [String(sede.id), sede.nombre]));
   // Las claves numéricas del JSON se reordenan en JS; conservar fecha/ID descendentes del SQL.
   const records = Object.values(rows).sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')) || Number(b.id) - Number(a.id)).map(row => {
     const ids = [...new Set(['sede_sucursal_id', 'sede_oficina_destino_id', 'sede_origen_id', 'sede_destino_id']
       .map(key => Number(row[key])).filter(id => id > 0))].map(String);
-    return { row, sedeIds: ids, modality: /^(CE|CP)-/i.exec(row.codigo_envio || '')?.[1].toUpperCase() || 'OTRO', screenText: normalize([...screenFields.map(field => row[field]), valueText(row.fecha, 'fecha')].join(' ')) };
+    return indexRecord({ row, sedeIds: ids, modality: /^(CE|CP)-/i.exec(row.codigo_envio || '')?.[1].toUpperCase() || 'OTRO' });
   });
-  const fieldMap = { pago: 'estado_pago', tipo_pago: 'tipo_pago', seguimiento: 'seguimiento', estatus: 'estatus' };
+  const trackingReady = records.length > 0 && 'seguimiento_manual' in records[0].row;
+  root.querySelector('[data-tracking-notice]').hidden = trackingReady || !records.some(({ row }) => row.tipo_origen === 'KUPOS');
+  const fieldMap = { pago: 'estado_pago', tipo_pago: 'tipo_pago', seguimiento: 'seguimiento_visible', estatus: 'estatus' };
   const numberText = value => Number(value).toLocaleString('es-PE');
   let filtered = [];
   let page = Math.max(1, Number(root.dataset.initialPage) || 1);
   const selectOption = (select, value, label) => { const option = node('option', label); option.value = value; select.append(option); };
-  Object.entries(fieldMap).forEach(([filter, field]) => {
-    const values = [...new Set(records.map(({ row }) => row[field]).filter(value => value !== null && value !== ''))];
-    values.sort((a, b) => String(a).localeCompare(String(b), 'es', { sensitivity: 'base' }));
-    values.forEach(value => selectOption(filterForm.elements[filter], String(value), String(value)));
-    if (records.some(({ row }) => row[field] === null || row[field] === '')) selectOption(filterForm.elements[filter], missing, 'Sin informar');
-  });
-  filterFields.forEach(field => {
-    const value = String(config.filters[field] || '');
-    const select = filterForm.elements[field];
+  const selectFilterValue = (select, value) => {
     if (value && !Array.from(select.options).some(option => option.value === value)) selectOption(select, value, value === missing ? 'Sin informar' : value);
     select.value = value;
-  });
+  };
+  const fillOptions = (filter, field) => {
+    const select = filterForm.elements[filter];
+    const selected = select.value;
+    select.options.length = 1;
+    const values = [...new Set(records.map(({ row }) => row[field]).filter(value => value !== null && value !== ''))];
+    values.sort((a, b) => String(a).localeCompare(String(b), 'es', { sensitivity: 'base' }));
+    values.forEach(value => selectOption(select, String(value), String(value)));
+    if (records.some(({ row }) => row[field] === null || row[field] === '')) selectOption(select, missing, 'Sin informar');
+    selectFilterValue(select, selected);
+  };
+  Object.entries(fieldMap).forEach(([filter, field]) => fillOptions(filter, field));
+  filterFields.forEach(field => selectFilterValue(filterForm.elements[field], String(config.filters[field] ?? '')));
   filterForm.elements.archivados.checked = !!config.filters.archivados;
   screenInput.value = String(config.filters.texto_pantalla || '');
   const multiPickers = new Map();
@@ -284,7 +297,22 @@
     if (row.articulos !== null) addText(cells[2], 'small', `${row.articulos} artículo(s)`);
     cells[3].append(document.createTextNode(`${row.origen || '-'} - ${row.destino || '-'}`));
     addText(cells[3], 'small', row.oficina_destino || '-'); if (row.sucursal) addText(cells[3], 'small', `Sucursal: ${row.sucursal}`);
-    cells[4].append(document.createTextNode(row.seguimiento || '-')); addText(cells[4], 'small', row.estatus || '');
+    if (trackingReady && row.tipo_origen === 'KUPOS') {
+      const edit = addText(cells[4], 'button', undefined, 'enc-tracking-edit');
+      edit.type = 'button'; edit.dataset.trackingEdit = row.id;
+      edit.title = 'Editar seguimiento';
+      edit.setAttribute('aria-haspopup', 'dialog');
+      const label = addText(edit, 'span', row.seguimiento_visible || 'Sin informar');
+      if (row.seguimiento_manual) {
+        edit.classList.add('is-manual');
+        addText(label, 'small', 'Manual');
+      }
+      addText(edit, 'i', undefined, 'bi bi-pencil').setAttribute('aria-hidden', 'true');
+      edit.setAttribute('aria-label', `Editar seguimiento de ${row.codigo_envio}. ${row.seguimiento_visible || 'Sin informar'}. ${row.seguimiento_manual ? 'Manual' : 'Automático'}`);
+    } else {
+      cells[4].append(document.createTextNode(row.seguimiento_visible || '-'));
+    }
+    addText(cells[4], 'small', row.estatus || '');
     if (!Number(row.activo)) addText(cells[4], 'small', 'Retirado del manifiesto');
     addText(cells[5], 'small', row.tipo_origen === 'KUPOS' ? 'Total' : 'Importe cobrado');
     const amount = row.tipo_origen === 'KUPOS' ? row.total : row.importe_cobrado;
@@ -330,7 +358,7 @@
     filtered.slice((page - 1) * pageSize, page * pageSize).forEach(({ row }) => fragment.append(appendRow(row)));
     if (!filtered.length) { const tr = node('tr'); const td = addText(tr, 'td', config.load_error ? 'La búsqueda no pudo completarse. Vuelve a buscar.' : records.length ? 'No hay encomiendas para estos filtros. Puedes limpiarlos sin repetir la búsqueda.' : 'No hay encomiendas para esta búsqueda.', 'enc-inventory-empty'); td.colSpan = 8; fragment.append(tr); }
     tableBody.replaceChildren(fragment); excelButton.disabled = !filtered.length;
-    exportStatus.textContent = ''; renderPagers(); syncLocation(values);
+    exportStatus.textContent = ''; trackingStatus.textContent = ''; renderPagers(); syncLocation(values);
   };
   const render = () => {
     const values = currentFilters();
@@ -361,11 +389,15 @@
     if (!filtered.length) return;
     try {
       if (!window.XLSX?.utils) throw new Error('No se cargó el generador de Excel. Actualiza la página e intenta nuevamente.');
-      const headers = { id: 'ID inventario', codigo_control: 'Control encomienda', ...labels, sedes_vinculadas: 'Sedes vinculadas Norte360' };
+      const headers = { id: 'ID inventario', codigo_control: 'Control encomienda', ...labels, sedes_vinculadas: 'Sedes vinculadas Norte360',
+        seguimiento_kupos: 'Seguimiento Kupos', modo_seguimiento: 'Modo de seguimiento' };
       const keys = Object.keys(headers);
       const numeric = new Set(['articulos', 'total', 'importe_cobrado', 'peso']);
       const data = filtered.map(({ row, sedeIds }) => keys.map(key => {
         if (key === 'sedes_vinculadas') return sedeIds.map(id => sedeNames.get(id) || `Sede ${id}`).join(' / ');
+        if (key === 'seguimiento') return row.seguimiento_visible ?? '';
+        if (key === 'seguimiento_kupos') return row.seguimiento ?? '';
+        if (key === 'modo_seguimiento') return row.tipo_origen === 'KUPOS' ? (row.seguimiento_manual ? 'Manual' : 'Automático') : '';
         const value = row[key]; if (value === null || value === undefined || value === '') return '';
         if (key === 'activo') return Number(value) ? 'Sí' : 'No';
         // Excel conserva 15 cifras numéricas: los importes mayores se mantienen como texto exacto.
@@ -389,6 +421,66 @@
     } catch (error) { exportStatus.textContent = error.message || 'No se pudo generar el Excel.'; }
   });
   render();
+  const editor = root.querySelector('[data-tracking-editor]');
+  const trackingForm = editor.querySelector('form');
+  const trackingSelect = trackingForm.elements.seguimiento_manual;
+  const previousTracking = editor.querySelector('[data-tracking-previous]');
+  const resetTracking = editor.querySelector('[data-tracking-reset]');
+  const trackingError = editor.querySelector('[data-tracking-error]');
+  let editingRecord;
+  let savingTracking = false;
+  tableBody.addEventListener('click', event => {
+    const button = event.target.closest('[data-tracking-edit]');
+    if (!button || savingTracking) return;
+    editingRecord = records.find(record => record.row === rows[button.dataset.trackingEdit]);
+    const row = editingRecord.row;
+    editor.querySelector('[data-tracking-code]').textContent = row.codigo_envio;
+    editor.querySelector('[data-tracking-original]').textContent = row.seguimiento || 'Sin informar';
+    trackingSelect.value = row.seguimiento_visible ?? '';
+    // Un valor anterior fuera de la lista se conserva hasta una elección explícita.
+    if (trackingSelect.selectedIndex < 0) trackingSelect.value = '';
+    previousTracking.hidden = !row.seguimiento_manual || !!trackingSelect.value;
+    previousTracking.textContent = previousTracking.hidden ? '' : `Estado manual actual: ${row.seguimiento_manual}`;
+    resetTracking.hidden = !row.seguimiento_manual;
+    trackingError.textContent = ''; trackingStatus.textContent = '';
+    editor.showModal();
+  });
+  editor.querySelector('[data-tracking-cancel]').addEventListener('click', () => editor.close());
+  editor.addEventListener('cancel', event => { if (savingTracking) event.preventDefault(); });
+  const saveTracking = async automatic => {
+    if (savingTracking) return;
+    const row = editingRecord.row;
+    const id = Number(row.id);
+    const data = new FormData();
+    data.set('id', row.id); data.set('version', row.version); data.set('csrf_token', root.dataset.csrf);
+    data.set('accion', automatic ? 'seguimiento_automatico' : 'seguimiento_manual');
+    if (!automatic) data.set('seguimiento_manual', trackingSelect.value);
+    savingTracking = true;
+    trackingError.textContent = '';
+    for (const control of trackingForm.elements) control.disabled = true;
+    try {
+      const response = await fetch('actions/inventario.php', { method: 'POST', body: data, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      const result = await response.json();
+      if (!result.ok) { trackingError.textContent = result.message || 'No se pudo guardar el seguimiento.'; return; }
+      row.seguimiento_manual = result.seguimiento_manual;
+      row.version = result.version;
+      historyCache.delete(id); historyRequests.delete(id);
+      indexRecord(editingRecord);
+      fillOptions('seguimiento', fieldMap.seguimiento);
+      render();
+      editor.close();
+      const updated = tableBody.querySelector(`[data-tracking-edit="${row.id}"]`);
+      trackingStatus.textContent = `${row.codigo_envio} · ${result.message}${updated ? '' : ' El envío ya no coincide con los filtros.'}`;
+      (updated || tableBody.closest('.enc-inventory-table-wrap')).focus({ preventScroll: true });
+    } catch (error) {
+      trackingError.textContent = 'No se pudo confirmar el guardado. Actualiza la página para verificar el seguimiento.';
+    } finally {
+      savingTracking = false;
+      for (const control of trackingForm.elements) control.disabled = false;
+    }
+  };
+  trackingForm.addEventListener('submit', event => { event.preventDefault(); saveTracking(false); });
+  resetTracking.addEventListener('click', () => saveTracking(true));
   const rememberHistoryView = () => {
     if (activeId && activeMode === 'history' && body.querySelector('[data-history-event]')) expandedHistory.set(activeId, new Set(Array.from(body.querySelectorAll('[data-history-event][open]')).map(details => details.dataset.historyEvent)));
   };
@@ -418,7 +510,11 @@
     body.replaceChildren();
     const used = new Set(['codigo_envio', 'fecha', 'tipo_origen', 'revision_estado']);
     const badges = node('div', undefined, 'enc-shipment-badges');
-    if (hasValue(row.seguimiento)) { addText(badges, 'span', row.seguimiento, 'enc-shipment-badge'); used.add('seguimiento'); }
+    if (row.seguimiento_manual) {
+      addText(badges, 'span', `Manual · ${row.seguimiento_manual}`, 'enc-shipment-badge enc-shipment-badge--manual');
+      addText(badges, 'span', `Kupos · ${row.seguimiento || 'Sin informar'}`, 'enc-shipment-badge');
+    } else if (hasValue(row.seguimiento)) addText(badges, 'span', row.seguimiento, 'enc-shipment-badge');
+    used.add('seguimiento');
     if (hasValue(row.estatus)) { addText(badges, 'span', `Estado: ${row.estatus}`, 'enc-shipment-badge enc-shipment-badge--review'); used.add('estatus'); }
     addText(badges, 'span', `Revisión: ${reviewLabel(row.revision_estado)}`, 'enc-shipment-badge enc-shipment-badge--review');
     if (!Number(row.activo)) addText(badges, 'span', 'Retirado del manifiesto', 'enc-shipment-badge enc-shipment-badge--warning');
@@ -501,14 +597,16 @@
     body.replaceChildren();
     if (!result.historial.length) { body.append(node('p', 'Todavía no hay cambios registrados para esta encomienda.', 'enc-history-empty')); return; }
     addText(body, 'p', `${result.historial.length} ${result.historial.length === 1 ? 'evento' : 'eventos'}${result.hay_mas ? ' cargados' : ''}`, 'enc-history-count');
-    const names = { ALTA: 'Encomienda registrada', INCORPORACION: 'Registro incorporado', CAMBIO: 'Datos actualizados', REVISION: 'Revisión actualizada', ARCHIVADO: 'Retirada del manifiesto', PDF_REEMPLAZADO: 'Manifiesto reemplazado' };
+    const names = { ALTA: 'Encomienda registrada', INCORPORACION: 'Registro incorporado', CAMBIO: 'Datos actualizados', REVISION: 'Revisión actualizada', ARCHIVADO: 'Retirada del manifiesto', PDF_REEMPLAZADO: 'Manifiesto reemplazado',
+      SEGUIMIENTO_MANUAL: 'Seguimiento manual guardado', SEGUIMIENTO_AUTOMATICO: 'Seguimiento automático restablecido' };
+    const historyLabels = { ...labels, seguimiento: 'Seguimiento Kupos', seguimiento_manual: 'Seguimiento visible' };
     result.historial.forEach(event => {
       const entry = node('article', undefined, 'enc-history-event');
       const heading = addText(entry, 'header'); addText(heading, 'strong', names[event.accion] || String(event.accion || 'Evento').replaceAll('_', ' '));
       const date = String(event.fecha || '').replace(/^(\d{4})-(\d{2})-(\d{2})/, '$3/$2/$1'); const time = addText(heading, 'time', date); time.dateTime = String(event.fecha || '').replace(' ', 'T');
       addText(entry, 'p', [event.usuario || 'Usuario', event.codigo_control].filter(Boolean).join(' | '), 'enc-history-meta');
-      const changes = Object.entries(event.cambios || {}).filter(([field]) => labels[field]);
-      const labelFor = field => field === 'total' && event.importe_heredado ? 'Importe cobrado del manifiesto' : labels[field];
+      const changes = Object.entries(event.cambios || {}).filter(([field]) => historyLabels[field]);
+      const labelFor = field => field === 'total' && event.importe_heredado ? 'Importe cobrado del manifiesto' : historyLabels[field];
       const initial = ['ALTA', 'INCORPORACION'].includes(event.accion);
       addText(entry, 'p', initial ? 'Datos iniciales de la encomienda.' : changes.length ? `Cambios en ${changes.slice(0, 3).map(([field]) => labelFor(field)).join(', ')}${changes.length > 3 ? ` y ${changes.length - 3} más` : ''}.` : 'Evento conservado en el historial.', 'enc-history-description');
       if (changes.length) {
@@ -520,7 +618,16 @@
           const head = addText(addText(table, 'thead'), 'tr');
           (initial ? ['Dato', 'Valor registrado'] : ['Dato', 'Antes', 'Después']).forEach(label => { addText(head, 'th', label).scope = 'col'; });
           const tbody = addText(table, 'tbody');
-          changes.forEach(([field, change]) => { const tr = addText(tbody, 'tr'); addText(tr, 'th', labelFor(field)).scope = 'row'; if (!initial) addText(tr, 'td', valueText(change.antes, field)); addText(tr, 'td', valueText(change.despues, field)); });
+          changes.forEach(([field, change]) => {
+            const display = value => {
+              if (field !== 'seguimiento_manual') return valueText(value, field);
+              return value == null ? `${event.seguimiento_kupos || 'Sin informar'} (Kupos)` : `${value} (manual)`;
+            };
+            const tr = addText(tbody, 'tr');
+            addText(tr, 'th', labelFor(field)).scope = 'row';
+            if (!initial) addText(tr, 'td', display(change.antes));
+            addText(tr, 'td', display(change.despues));
+          });
         };
         details.addEventListener('toggle', () => { if (details.open) buildDetails(); });
         details.open = expanded.has(String(event.id)); if (details.open) buildDetails(); entry.append(details);
@@ -541,8 +648,8 @@
             olderHistoryRequests.set(key, request);
           }
           const older = await request;
-          const base = historyCache.get(id) || result;
-          const combined = { ...older, historial: [...new Map([...base.historial, ...older.historial].map(event => [String(event.id), event])).values()] };
+          if (historyCache.get(id) !== result) return;
+          const combined = { ...older, historial: [...new Map([...result.historial, ...older.historial].map(event => [String(event.id), event])).values()] };
           historyCache.set(id, combined);
           if (activeId === id && activeMode === 'history') { const scroll = body.scrollTop; renderHistory(combined); body.scrollTop = scroll; body.querySelector('[data-history-more]')?.focus({ preventScroll: true }); }
         } catch (error) { if (activeId === id && activeMode === 'history') { const button = body.querySelector('[data-history-more]'); if (button) { button.disabled = false; button.textContent = 'Reintentar cargar eventos anteriores'; } } }
@@ -561,13 +668,14 @@
         const response = await fetch(`actions/inventario.php?id=${id}`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
         const result = await response.json();
         if (!result.ok) throw new Error(result.message || 'No se pudo consultar.');
-        historyCache.set(id, result);
         return result;
       })();
       historyRequests.set(id, request);
     }
     try {
       const result = await request;
+      if (historyRequests.get(id) !== request) return;
+      historyCache.set(id, result);
       if (activeId === id && activeMode === 'history') renderHistory(result);
     } catch (error) {
       if (activeId === id && activeMode === 'history') {

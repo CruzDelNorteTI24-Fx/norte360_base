@@ -5,6 +5,11 @@ require_once __DIR__ . '/encomiendas_kupos_csv.php';
 require_once __DIR__ . '/encomiendas_inventario_fields.php';
 require_once __DIR__ . '/encomiendas_kupos_archivo.php';
 
+// Solo limita la edición manual. El CSV conserva el seguimiento enviado por Kupos.
+const ENC_INVENTORY_TRACKING_STATES = [
+    'Origen', 'En ruta', 'Recibido', 'Entregado', 'Observado', 'Cancelado parcialmente'
+];
+
 function enc_inventory_ready(mysqli $conn): bool {
     static $cache = [];
     $key = spl_object_id($conn);
@@ -53,6 +58,10 @@ function enc_inventory_data(array $row): array {
 
 function enc_inventory_snapshot(array $row): array {
     $data = enc_inventory_data($row);
+    // Es parte del historial local, nunca de los campos comparados o escritos por el CSV.
+    if (($row['tipo_origen'] ?? null)==='KUPOS' && array_key_exists('seguimiento_manual',$row)) {
+        $data['seguimiento_manual'] = $row['seguimiento_manual'];
+    }
     foreach (['tipo_origen','revision_estado','revision_observacion','referencia_envio','guia_remision'] as $field) {
         $data[$field] = $row[$field] ?? null;
     }

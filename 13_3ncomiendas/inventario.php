@@ -105,6 +105,8 @@ enc_inventory_page_start('Inventario de encomiendas','Inventario');
 </section>
 <section class="enc-panel" data-inventory-results><div class="enc-panel__head"><div><span>Consulta de envíos</span><h2>Encomiendas registradas</h2></div><div class="enc-inventory-result-actions"><span data-inventory-count aria-live="polite">Cargando resultados…</span><button type="button" class="stock-btn stock-btn--soft" data-inventory-excel disabled><i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Exportar Excel</button></div></div>
 <p data-inventory-export-status class="enc-export-status" role="status" aria-live="polite"></p>
+<p data-tracking-notice class="stock-alert stock-alert--warning" hidden>La edición de seguimiento está pendiente de instalación. Puedes seguir consultando los datos de Kupos.</p>
+<p data-tracking-status class="enc-export-status" role="status"></p>
 <noscript><p class="stock-alert stock-alert--warning">Activa JavaScript para mostrar, filtrar y paginar los resultados de la búsqueda y exportar a Excel.</p></noscript>
 <div class="enc-pager enc-inventory-pager" data-inventory-pager></div>
 <div class="enc-inventory-table-wrap" tabindex="0" aria-label="Inventario de encomiendas"><table class="stock-table enc-inventory-table"><thead><tr>
@@ -113,6 +115,30 @@ enc_inventory_page_start('Inventario de encomiendas','Inventario');
 <tr><td colspan="8" class="enc-inventory-empty">Cargando encomiendas…</td></tr>
 </tbody></table></div>
 <div class="enc-pager enc-inventory-pager" data-inventory-pager></div></section>
+<dialog class="enc-tracking-editor" aria-labelledby="encTrackingTitle" data-tracking-editor>
+    <form method="dialog">
+        <header><h2 id="encTrackingTitle">Editar seguimiento</h2><p data-tracking-code></p></header>
+        <div class="enc-tracking-fields">
+            <div class="enc-tracking-original">Último seguimiento de Kupos<strong data-tracking-original></strong></div>
+            <p data-tracking-previous hidden></p>
+            <label class="stock-field"><span>Estado de seguimiento</span>
+                <select name="seguimiento_manual" required autofocus aria-describedby="encTrackingHelp">
+                    <option value="" disabled hidden>Selecciona un estado</option>
+                    <?php foreach (ENC_INVENTORY_TRACKING_STATES as $tracking): ?>
+                    <option value="<?= enc_h($tracking) ?>"><?= enc_h($tracking) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <p id="encTrackingHelp">El estado que guardes se conservará en las próximas importaciones de Kupos.</p>
+            <button type="button" class="enc-tracking-reset" data-tracking-reset hidden><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Restablecer automático</button>
+            <p data-tracking-error role="alert"></p>
+        </div>
+        <div class="enc-tracking-actions">
+            <button type="button" class="stock-btn stock-btn--soft" data-tracking-cancel>Cancelar</button>
+            <button type="submit" class="stock-btn stock-btn--primary">Guardar estado</button>
+        </div>
+    </form>
+</dialog>
 <div class="modal fade enc-inventory-modal" id="encInventoryModal" tabindex="-1" aria-labelledby="encInventoryModalTitle" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
 <div class="modal-header"><div><span class="stock-eyebrow" data-inventory-modal-kicker>Información de encomienda</span><h2 class="modal-title" id="encInventoryModalTitle">Encomienda</h2><p class="enc-modal-subtitle" data-inventory-modal-subtitle></p></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
 <div class="enc-modal-nav" role="group" aria-label="Vista de la encomienda"><button type="button" data-inventory-mode="info" aria-pressed="true"><i class="bi bi-info-circle" aria-hidden="true"></i> Información</button><button type="button" data-inventory-mode="history" aria-pressed="false"><i class="bi bi-clock-history" aria-hidden="true"></i> Historial</button></div>

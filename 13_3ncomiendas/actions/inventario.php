@@ -28,6 +28,10 @@ try {
                 $after = json_decode($event['datos_despues'],true) ?: [];
                 $event['importe_heredado']=($row['tipo_origen']!=='KUPOS' && !array_key_exists('importe_cobrado',$after));
                 $event['cambios'] = enc_inventory_changes($before ?? [],$after);
+                if (isset($event['cambios']['seguimiento_manual'])) {
+                    // El valor automático del evento puede diferir del de la última importación.
+                    $event['seguimiento_kupos'] = $after['seguimiento'] ?? null;
+                }
                 unset($event['datos_antes'],$event['datos_despues']);
             }
             unset($event);
@@ -35,27 +39,51 @@ try {
                 'siguiente'=>$more && $events ? (int)$events[count($events)-1]['id'] : null];
         }
     } else {
-        $state = strtoupper(trim((string)($_POST['estado'] ?? '')));
-        $observation = enc_kupos_text((string)($_POST['observacion'] ?? ''));
-        if (!in_array($state,['PENDIENTE','OK','REZAGADO','OBSERVADO'],true) || enc_kupos_length($observation)>2000) {
-            throw new InvalidArgumentException('Estado u observación no válidos.');
+        $action = $_POST['accion'] ?? 'revision';
+        if ($action === 'revision') {
+            $state = strtoupper(trim((string)($_POST['estado'] ?? '')));
+            $observation = enc_kupos_text((string)($_POST['observacion'] ?? ''));
+            if (!in_array($state,['PENDIENTE','OK','REZAGADO','OBSERVADO'],true) || enc_kupos_length($observation)>2000) {
+                throw new InvalidArgumentException('Estado u observación no válidos.');
+            }
+            $values = ['revision_estado'=>$state,'revision_observacion'=>$observation !== '' ? $observation : null];
+            $message = 'Revisión guardada.';
+        } elseif ($action === 'seguimiento_manual') {
+            $tracking = $_POST['seguimiento_manual'] ?? null;
+            if (!in_array($tracking, ENC_INVENTORY_TRACKING_STATES, true)) {
+                throw new InvalidArgumentException('Selecciona un estado de seguimiento de la lista.');
+            }
+            $values = ['seguimiento_manual'=>$tracking];
+            $message = 'Seguimiento manual guardado.';
+        } elseif ($action === 'seguimiento_automatico') {
+            $values = ['seguimiento_manual'=>null];
+            $message = 'Seguimiento automático restablecido.';
+        } else {
+            throw new InvalidArgumentException('Acción de inventario no válida.');
         }
         $conn->begin_transaction();
         try {
             $before = enc_fetch_one($conn,'SELECT * FROM view_enc_inventario WHERE id=? FOR UPDATE','i',[$id]);
             if (!$before) throw new InvalidArgumentException('La encomienda no existe.');
             if ($before['tipo_origen']!=='KUPOS') throw new InvalidArgumentException('Revisa esta encomienda desde su manifiesto para conservar la documentación vinculada.');
+            if ($action !== 'revision' && !array_key_exists('seguimiento_manual',$before)) {
+                throw new InvalidArgumentException('La actualización del seguimiento manual está pendiente de instalación.');
+            }
             if ((int)$before['version']!==(int)($_POST['version'] ?? 0)) {
                 $conn->rollback(); $status=409; $response=['ok'=>false,'message'=>'La encomienda cambió. Actualiza la página antes de guardar.'];
             } else {
-                $newObs = $observation !== '' ? $observation : null;
-                if ($before['revision_estado']!==$state || $before['revision_observacion']!==$newObs) {
-                    enc_inventory_update($conn,$id,['revision_estado'=>$state,'revision_observacion'=>$newObs,
-                        'actualizado_por'=>enc_user_id(),'actualizado_en'=>enc_inventory_now()]);
+                $after = $before;
+                if (enc_inventory_changes(array_intersect_key($before,$values),$values)) {
+                    enc_inventory_update($conn,$id,$values + ['actualizado_por'=>enc_user_id(),'actualizado_en'=>enc_inventory_now()]);
                     $after = enc_fetch_one($conn,'SELECT * FROM view_enc_inventario WHERE id=?','i',[$id]);
-                    enc_inventory_event($conn,$id,'REVISION',enc_inventory_snapshot($before),enc_inventory_snapshot($after),enc_user_id());
+                    enc_inventory_event($conn,$id,strtoupper($action),enc_inventory_snapshot($before),enc_inventory_snapshot($after),enc_user_id());
                 }
-                $conn->commit(); $response=['ok'=>true,'message'=>'Revisión guardada.'];
+                if (!$conn->commit()) throw new RuntimeException('No se pudo confirmar el guardado.');
+                $response=['ok'=>true,'message'=>$message];
+                if ($action !== 'revision') {
+                    $response['seguimiento_manual']=$after['seguimiento_manual'];
+                    $response['version']=$after['version'];
+                }
             }
         } catch (Throwable $e) { $conn->rollback(); throw $e; }
     }
