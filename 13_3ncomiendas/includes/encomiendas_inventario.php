@@ -9,6 +9,48 @@ require_once __DIR__ . '/encomiendas_kupos_archivo.php';
 const ENC_INVENTORY_TRACKING_STATES = [
     'Origen', 'En ruta', 'Recibido', 'Entregado', 'Observado', 'Cancelado parcialmente'
 ];
+const ENC_INVENTORY_PAID_METHODS = ['Efectivo', 'Yape', 'Tarjeta', 'Transferencia'];
+const ENC_INVENTORY_PAYMENT_OPTIONS = [
+    'CE' => ['Cobro a Destino' => ['Por pagar'], 'Cobrado' => ENC_INVENTORY_PAID_METHODS],
+    'CP' => ['Pagado' => ENC_INVENTORY_PAID_METHODS],
+];
+
+// Validar contra la fila bloqueada. Un grupo sin editar conserva incluso valores históricos.
+function enc_inventory_manual_values(array $row, array $input): array {
+    $values = [];
+    $trackingMode = $input['modo_seguimiento'] ?? null;
+    $paymentMode = $input['modo_pago'] ?? null;
+    $modes = ['conservar','manual','kupos'];
+    if (!in_array($trackingMode,$modes,true) || !in_array($paymentMode,$modes,true)) {
+        throw new InvalidArgumentException('Selecciona cómo guardar el seguimiento y el pago.');
+    }
+    if ($trackingMode !== 'conservar') {
+        $tracking = $input['seguimiento_manual'] ?? null;
+        if ($trackingMode === 'manual' && !in_array($tracking,ENC_INVENTORY_TRACKING_STATES,true)) {
+            throw new InvalidArgumentException('Selecciona un estado de seguimiento de la lista.');
+        }
+        $values['seguimiento_manual'] = $trackingMode === 'manual' ? $tracking : null;
+    }
+    if ($paymentMode !== 'conservar') {
+        if (!array_key_exists('estado_pago_manual',$row) || !array_key_exists('tipo_pago_manual',$row)) {
+            throw new InvalidArgumentException('La edición de pagos está pendiente de instalación.');
+        }
+        $state = $method = null;
+        if ($paymentMode === 'manual') {
+            preg_match('/^(CE|CP)-/i', (string)$row['codigo_envio'], $prefix);
+            $code = strtoupper($prefix[1] ?? '');
+            $state = $input['estado_pago_manual'] ?? null;
+            $method = $input['tipo_pago_manual'] ?? null;
+            $allowed = ENC_INVENTORY_PAYMENT_OPTIONS[$code] ?? [];
+            if (!is_string($state) || !isset($allowed[$state]) || !in_array($method,$allowed[$state],true)) {
+                throw new InvalidArgumentException('El estado y el tipo de pago no corresponden a la modalidad del envío.');
+            }
+        }
+        $values['estado_pago_manual'] = $state;
+        $values['tipo_pago_manual'] = $method;
+    }
+    return $values;
+}
 
 function enc_inventory_ready(mysqli $conn): bool {
     static $cache = [];
@@ -59,8 +101,10 @@ function enc_inventory_data(array $row): array {
 function enc_inventory_snapshot(array $row): array {
     $data = enc_inventory_data($row);
     // Es parte del historial local, nunca de los campos comparados o escritos por el CSV.
-    if (($row['tipo_origen'] ?? null)==='KUPOS' && array_key_exists('seguimiento_manual',$row)) {
-        $data['seguimiento_manual'] = $row['seguimiento_manual'];
+    if (($row['tipo_origen'] ?? null)==='KUPOS') {
+        foreach (['seguimiento_manual','estado_pago_manual','tipo_pago_manual'] as $field) {
+            if (array_key_exists($field,$row)) $data[$field]=$row[$field];
+        }
     }
     foreach (['tipo_origen','revision_estado','revision_observacion','referencia_envio','guia_remision'] as $field) {
         $data[$field] = $row[$field] ?? null;

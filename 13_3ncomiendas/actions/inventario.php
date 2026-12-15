@@ -28,9 +28,11 @@ try {
                 $after = json_decode($event['datos_despues'],true) ?: [];
                 $event['importe_heredado']=($row['tipo_origen']!=='KUPOS' && !array_key_exists('importe_cobrado',$after));
                 $event['cambios'] = enc_inventory_changes($before ?? [],$after);
-                if (isset($event['cambios']['seguimiento_manual'])) {
-                    // El valor automático del evento puede diferir del de la última importación.
-                    $event['seguimiento_kupos'] = $after['seguimiento'] ?? null;
+                // Mostrar el valor de Kupos a la fecha del evento, no el del último CSV.
+                foreach (['seguimiento','estado_pago','tipo_pago'] as $field) {
+                    if (isset($event['cambios'][$field.'_manual'])) {
+                        $event[$field.'_kupos'] = $after[$field] ?? null;
+                    }
                 }
                 unset($event['datos_antes'],$event['datos_despues']);
             }
@@ -48,16 +50,12 @@ try {
             }
             $values = ['revision_estado'=>$state,'revision_observacion'=>$observation !== '' ? $observation : null];
             $message = 'Revisión guardada.';
-        } elseif ($action === 'seguimiento_manual') {
-            $tracking = $_POST['seguimiento_manual'] ?? null;
-            if (!in_array($tracking, ENC_INVENTORY_TRACKING_STATES, true)) {
-                throw new InvalidArgumentException('Selecciona un estado de seguimiento de la lista.');
-            }
-            $values = ['seguimiento_manual'=>$tracking];
-            $message = 'Seguimiento manual guardado.';
-        } elseif ($action === 'seguimiento_automatico') {
-            $values = ['seguimiento_manual'=>null];
-            $message = 'Seguimiento automático restablecido.';
+        } elseif ($action === 'editar_envio') {
+            $input = $_POST;
+        } elseif (in_array($action,['seguimiento_manual','seguimiento_automatico'],true)) {
+            // Formularios abiertos antes de actualizar la web solo editan seguimiento.
+            $input = ['modo_seguimiento'=>$action === 'seguimiento_manual' ? 'manual' : 'kupos',
+                'seguimiento_manual'=>$_POST['seguimiento_manual'] ?? null,'modo_pago'=>'conservar'];
         } else {
             throw new InvalidArgumentException('Acción de inventario no válida.');
         }
@@ -73,16 +71,34 @@ try {
                 $conn->rollback(); $status=409; $response=['ok'=>false,'message'=>'La encomienda cambió. Actualiza la página antes de guardar.'];
             } else {
                 $after = $before;
-                if (enc_inventory_changes(array_intersect_key($before,$values),$values)) {
+                if ($action !== 'revision') $values = enc_inventory_manual_values($before,$input);
+                $changes = enc_inventory_changes(array_intersect_key($before,$values),$values);
+                $eventName = 'REVISION';
+                if ($action !== 'revision') {
+                    $trackingChanged = isset($changes['seguimiento_manual']);
+                    $paymentChanged = isset($changes['estado_pago_manual']) || isset($changes['tipo_pago_manual']);
+                    if ($trackingChanged && $paymentChanged) {
+                        $eventName = 'SEGUIMIENTO_PAGO';
+                        $message = 'Seguimiento y pago actualizados.';
+                    } elseif ($paymentChanged) {
+                        $eventName = $values['estado_pago_manual'] === null ? 'PAGO_AUTOMATICO' : 'PAGO_MANUAL';
+                        $message = 'Pago actualizado.';
+                    } elseif ($trackingChanged) {
+                        $eventName = $values['seguimiento_manual'] === null ? 'SEGUIMIENTO_AUTOMATICO' : 'SEGUIMIENTO_MANUAL';
+                        $message = 'Seguimiento actualizado.';
+                    } else {
+                        $message = 'No hubo cambios.';
+                    }
+                }
+                if ($changes) {
                     enc_inventory_update($conn,$id,$values + ['actualizado_por'=>enc_user_id(),'actualizado_en'=>enc_inventory_now()]);
                     $after = enc_fetch_one($conn,'SELECT * FROM view_enc_inventario WHERE id=?','i',[$id]);
-                    enc_inventory_event($conn,$id,strtoupper($action),enc_inventory_snapshot($before),enc_inventory_snapshot($after),enc_user_id());
+                    enc_inventory_event($conn,$id,$eventName,enc_inventory_snapshot($before),enc_inventory_snapshot($after),enc_user_id());
                 }
                 if (!$conn->commit()) throw new RuntimeException('No se pudo confirmar el guardado.');
                 $response=['ok'=>true,'message'=>$message];
                 if ($action !== 'revision') {
-                    $response['seguimiento_manual']=$after['seguimiento_manual'];
-                    $response['version']=$after['version'];
+                    $response += array_intersect_key($after,array_flip(['seguimiento_manual','estado_pago_manual','tipo_pago_manual','version']));
                 }
             }
         } catch (Throwable $e) { $conn->rollback(); throw $e; }

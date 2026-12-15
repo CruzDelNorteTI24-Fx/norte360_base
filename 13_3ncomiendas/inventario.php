@@ -117,11 +117,14 @@ enc_inventory_page_start('Inventario de encomiendas','Inventario');
 <div class="enc-pager enc-inventory-pager" data-inventory-pager></div></section>
 <dialog class="enc-tracking-editor" aria-labelledby="encTrackingTitle" data-tracking-editor>
     <form method="dialog">
-        <header><h2 id="encTrackingTitle">Editar seguimiento</h2><p data-tracking-code></p></header>
+        <header><h2 id="encTrackingTitle">Editar seguimiento y pago</h2><p data-tracking-code></p></header>
         <div class="enc-tracking-fields">
-            <div class="enc-tracking-original">Último seguimiento de Kupos<strong data-tracking-original></strong></div>
+            <div class="enc-tracking-original">Últimos datos de Kupos<strong data-tracking-original></strong></div>
+            <div class="enc-edit-heading"><h3>Seguimiento <span data-tracking-mode></span></h3>
+                <button type="button" class="enc-tracking-reset" data-tracking-reset></button>
+            </div>
             <p data-tracking-previous hidden></p>
-            <label class="stock-field"><span>Estado de seguimiento</span>
+            <label class="stock-field"><span class="visually-hidden">Estado de seguimiento</span>
                 <select name="seguimiento_manual" required autofocus aria-describedby="encTrackingHelp">
                     <option value="" disabled hidden>Selecciona un estado</option>
                     <?php foreach (ENC_INVENTORY_TRACKING_STATES as $tracking): ?>
@@ -129,13 +132,27 @@ enc_inventory_page_start('Inventario de encomiendas','Inventario');
                     <?php endforeach; ?>
                 </select>
             </label>
-            <p id="encTrackingHelp">El estado que guardes se conservará en las próximas importaciones de Kupos.</p>
-            <button type="button" class="enc-tracking-reset" data-tracking-reset hidden><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Restablecer automático</button>
+            <section class="enc-edit-payment" data-edit-payment>
+                <div class="enc-edit-heading"><h3>Pago <span data-pay-mode></span></h3>
+                    <button type="button" class="enc-tracking-reset" data-pay-reset></button>
+                </div>
+                <div class="enc-edit-payment-grid">
+                    <label class="stock-field"><span>Estado de pago</span>
+                        <select name="estado_pago_manual" aria-describedby="encPaymentHelp"></select>
+                    </label>
+                    <label class="stock-field"><span>Tipo de pago</span>
+                        <select name="tipo_pago_manual" aria-describedby="encPaymentHelp"></select>
+                    </label>
+                </div>
+                <p id="encPaymentHelp" role="status"></p>
+            </section>
+            <p data-payment-unavailable hidden></p>
+            <p id="encTrackingHelp">Los cambios manuales se conservan al importar. Puedes volver a los datos de Kupos por separado.</p>
             <p data-tracking-error role="alert"></p>
         </div>
         <div class="enc-tracking-actions">
             <button type="button" class="stock-btn stock-btn--soft" data-tracking-cancel>Cancelar</button>
-            <button type="submit" class="stock-btn stock-btn--primary">Guardar estado</button>
+            <button type="submit" class="stock-btn stock-btn--primary">Guardar cambios</button>
         </div>
     </form>
 </dialog>
@@ -158,7 +175,7 @@ try {
 echo '}';
 ?></script>
 <?php if ($loadError && !$error): ?><p class="stock-alert stock-alert--danger" role="alert">No se pudo completar la búsqueda. Vuelve a buscar para obtener resultados completos.</p><?php endif; ?>
-<script type="application/json" id="encInventoryConfig"><?= json_encode(['filters'=>$f,'sedes'=>$sedes,'search'=>$searchParams,'load_error'=>$loadError],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?></script>
+<script type="application/json" id="encInventoryConfig"><?= json_encode(['filters'=>$f,'sedes'=>$sedes,'search'=>$searchParams,'load_error'=>$loadError,'payment_options'=>ENC_INVENTORY_PAYMENT_OPTIONS],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?></script>
 <script type="application/json" id="encInventoryColumns"><?= json_encode(enc_kupos_columns()+['importe_cobrado'=>'Importe cobrado del manifiesto','sucursal'=>'Sucursal del reporte','tipo_origen'=>'Origen del registro','revision_estado'=>'Revisión Norte360','revision_observacion'=>'Observación Norte360','referencia_envio'=>'Referencia','peso'=>'Peso','guia_remision'=>'Guía de remisión','activo'=>'Vigente','legacy_hoja'=>'Hoja del manifiesto','legacy_orden'=>'Orden del ítem'],JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?></script>
 <?php endif; ?></div>
 <?php if ($ready): ?><script src="<?= enc_inventory_asset_url('assets/js/vendor/xlsx.full.min.js') ?>"></script><?php endif; ?>

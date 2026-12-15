@@ -27,6 +27,8 @@ function enc_inventory_column_map(): array {
         'estatus'=>'clm_encrevitem_estatus',
         'seguimiento'=>'clm_encrevitem_seguimiento',
         'seguimiento_manual'=>'clm_encrevitem_seguimiento_manual',
+        'estado_pago_manual'=>'clm_encrevitem_estado_pago_manual',
+        'tipo_pago_manual'=>'clm_encrevitem_tipo_pago_manual',
         'estado_pago'=>'clm_encrevitem_estado_pago',
         'numero_operacion'=>'clm_encrevitem_numero_operacion',
         'origen'=>'clm_encrevitem_origen',

@@ -53,10 +53,12 @@
   const multiFields = { sucursal: 'Sucursal de origen informada', oficina_destino: 'Oficina de destino' };
   const screenInput = filterForm.elements.texto_pantalla;
   const normalize = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').trim();
-  const screenFields = ['tipo_origen', 'codigo_envio', 'doc_fiscal', 'codigo_control', 'remitente', 'destinatario', 'origen', 'destino', 'sucursal', 'oficina_destino', 'seguimiento_visible', 'estatus', 'estado_pago', 'tipo_pago', 'revision_estado', 'referencia_envio', 'guia_remision', 'numero_operacion', 'fecha', 'total', 'importe_cobrado', 'articulos'];
+  const screenFields = ['tipo_origen', 'codigo_envio', 'doc_fiscal', 'codigo_control', 'remitente', 'destinatario', 'origen', 'destino', 'sucursal', 'oficina_destino', 'seguimiento_visible', 'estatus', 'estado_pago_visible', 'tipo_pago_visible', 'revision_estado', 'referencia_envio', 'guia_remision', 'numero_operacion', 'fecha', 'total', 'importe_cobrado', 'articulos'];
   const indexRecord = record => {
     const row = record.row;
     row.seguimiento_visible = row.seguimiento_manual ?? row.seguimiento;
+    row.estado_pago_visible = row.estado_pago_manual ?? row.estado_pago;
+    row.tipo_pago_visible = row.tipo_pago_manual ?? row.tipo_pago;
     record.screenText = normalize([...screenFields.map(field => row[field]), valueText(row.fecha, 'fecha')].join(' '));
     return record;
   };
@@ -69,7 +71,7 @@
   });
   const trackingReady = records.length > 0 && 'seguimiento_manual' in records[0].row;
   root.querySelector('[data-tracking-notice]').hidden = trackingReady || !records.some(({ row }) => row.tipo_origen === 'KUPOS');
-  const fieldMap = { pago: 'estado_pago', tipo_pago: 'tipo_pago', seguimiento: 'seguimiento_visible', estatus: 'estatus' };
+  const fieldMap = { pago: 'estado_pago_visible', tipo_pago: 'tipo_pago_visible', seguimiento: 'seguimiento_visible', estatus: 'estatus' };
   const numberText = value => Number(value).toLocaleString('es-PE');
   let filtered = [];
   let page = Math.max(1, Number(root.dataset.initialPage) || 1);
@@ -186,8 +188,8 @@
     ['pendiente por cobrar en destino', 'pending'],
     ['por cobrar en destino', 'pending']
   ]);
-  const paymentStatus = row => paymentStates.get(normalize(row.estado_pago).replace(/\s+/g, ' '))
-    || paymentStates.get(normalize(row.tipo_pago).replace(/\s+/g, ' '));
+  const paymentStatus = row => paymentStates.get(normalize(row.estado_pago_visible).replace(/\s+/g, ' '))
+    || paymentStates.get(normalize(row.tipo_pago_visible).replace(/\s+/g, ' '));
   const paymentAmount = value => {
     // Total es DECIMAL(18,4). Sumar en unidades de 0.0001 sol conserva toda su precisión.
     const parts = /^(-?)(\d+)(?:\.(\d{1,4}))?$/.exec(String(value ?? ''));
@@ -300,7 +302,7 @@
     if (trackingReady && row.tipo_origen === 'KUPOS') {
       const edit = addText(cells[4], 'button', undefined, 'enc-tracking-edit');
       edit.type = 'button'; edit.dataset.trackingEdit = row.id;
-      edit.title = 'Editar seguimiento';
+      edit.title = 'Editar seguimiento y pago';
       edit.setAttribute('aria-haspopup', 'dialog');
       const label = addText(edit, 'span', row.seguimiento_visible || 'Sin informar');
       if (row.seguimiento_manual) {
@@ -308,7 +310,7 @@
         addText(label, 'small', 'Manual');
       }
       addText(edit, 'i', undefined, 'bi bi-pencil').setAttribute('aria-hidden', 'true');
-      edit.setAttribute('aria-label', `Editar seguimiento de ${row.codigo_envio}. ${row.seguimiento_visible || 'Sin informar'}. ${row.seguimiento_manual ? 'Manual' : 'Automático'}`);
+      edit.setAttribute('aria-label', `Editar seguimiento y pago de ${row.codigo_envio}. ${row.seguimiento_visible || 'Sin informar'}. ${row.seguimiento_manual ? 'Manual' : 'Automático'}`);
     } else {
       cells[4].append(document.createTextNode(row.seguimiento_visible || '-'));
     }
@@ -317,7 +319,8 @@
     addText(cells[5], 'small', row.tipo_origen === 'KUPOS' ? 'Total' : 'Importe cobrado');
     const amount = row.tipo_origen === 'KUPOS' ? row.total : row.importe_cobrado;
     addText(cells[5], 'strong', amount === null || amount === '' ? '-' : `S/ ${Number(amount).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`);
-    addText(cells[5], 'small', row.estado_pago || '-'); addText(cells[5], 'small', row.tipo_pago || '');
+    addText(cells[5], 'small', row.estado_pago_visible || '-'); addText(cells[5], 'small', row.tipo_pago_visible || '');
+    if (row.estado_pago_manual) addText(cells[5], 'small', 'Pago manual', 'enc-pay-manual');
     addText(cells[6], 'span', row.revision_estado, `enc-state ${row.revision_estado === 'REZAGADO' ? 'enc-state--danger' : 'enc-state--muted'}`);
     const actions = addText(cells[7], 'div', undefined, 'enc-inventory-actions');
     [['info', 'Información', 'bi-info-circle'], ['history', 'Historial', 'bi-clock-history']].forEach(([key, label, icon]) => {
@@ -390,7 +393,8 @@
     try {
       if (!window.XLSX?.utils) throw new Error('No se cargó el generador de Excel. Actualiza la página e intenta nuevamente.');
       const headers = { id: 'ID inventario', codigo_control: 'Control encomienda', ...labels, sedes_vinculadas: 'Sedes vinculadas Norte360',
-        seguimiento_kupos: 'Seguimiento Kupos', modo_seguimiento: 'Modo de seguimiento' };
+        seguimiento_kupos: 'Seguimiento Kupos', modo_seguimiento: 'Modo de seguimiento',
+        estado_pago_kupos: 'Estado de pago Kupos', tipo_pago_kupos: 'Tipo de pago Kupos', modo_pago: 'Modo de pago' };
       const keys = Object.keys(headers);
       const numeric = new Set(['articulos', 'total', 'importe_cobrado', 'peso']);
       const data = filtered.map(({ row, sedeIds }) => keys.map(key => {
@@ -398,6 +402,11 @@
         if (key === 'seguimiento') return row.seguimiento_visible ?? '';
         if (key === 'seguimiento_kupos') return row.seguimiento ?? '';
         if (key === 'modo_seguimiento') return row.tipo_origen === 'KUPOS' ? (row.seguimiento_manual ? 'Manual' : 'Automático') : '';
+        if (key === 'estado_pago') return row.estado_pago_visible ?? '';
+        if (key === 'tipo_pago') return row.tipo_pago_visible ?? '';
+        if (key === 'estado_pago_kupos') return row.tipo_origen === 'KUPOS' ? row.estado_pago ?? '' : '';
+        if (key === 'tipo_pago_kupos') return row.tipo_origen === 'KUPOS' ? row.tipo_pago ?? '' : '';
+        if (key === 'modo_pago') return row.tipo_origen === 'KUPOS' ? (row.estado_pago_manual ? 'Manual' : 'Automático') : '';
         const value = row[key]; if (value === null || value === undefined || value === '') return '';
         if (key === 'activo') return Number(value) ? 'Sí' : 'No';
         // Excel conserva 15 cifras numéricas: los importes mayores se mantienen como texto exacto.
@@ -427,60 +436,155 @@
   const previousTracking = editor.querySelector('[data-tracking-previous]');
   const resetTracking = editor.querySelector('[data-tracking-reset]');
   const trackingError = editor.querySelector('[data-tracking-error]');
+  const paymentSection = editor.querySelector('[data-edit-payment]');
+  const paymentUnavailable = editor.querySelector('[data-payment-unavailable]');
+  const paymentHelp = editor.querySelector('#encPaymentHelp');
+  const stateSelect = trackingForm.elements.estado_pago_manual;
+  const methodSelect = trackingForm.elements.tipo_pago_manual;
+  const resetPayment = editor.querySelector('[data-pay-reset]');
   let editingRecord;
   let savingTracking = false;
+  let trackingManual, paymentManual, paymentOptions;
+  const showMode = (label, button, manual, field) => {
+    label.textContent = manual ? 'Manual' : 'Kupos';
+    label.classList.toggle('is-manual', manual);
+    button.textContent = manual ? 'Restablecer automático' : 'Fijar valor actual';
+    button.setAttribute('aria-label', manual ? `Restablecer ${field} automático de Kupos` : `Fijar valor actual de ${field}`);
+  };
+  const refreshEditor = () => {
+    showMode(editor.querySelector('[data-tracking-mode]'), resetTracking, trackingManual, 'seguimiento');
+    resetTracking.disabled = !trackingManual && !trackingSelect.value;
+    previousTracking.hidden = !trackingManual || !!trackingSelect.value;
+    trackingSelect.required = trackingManual && previousTracking.hidden;
+    if (!paymentOptions) return;
+    showMode(editor.querySelector('[data-pay-mode]'), resetPayment, paymentManual, 'pago');
+    resetPayment.disabled = !paymentManual && !stateSelect.value;
+    stateSelect.required = paymentManual;
+    methodSelect.required = paymentManual;
+    const pending = stateSelect.value === 'Cobro a Destino';
+    const deliveredPending = pending && trackingSelect.value === 'Entregado';
+    paymentHelp.classList.toggle('is-pending', deliveredPending);
+    paymentHelp.textContent = deliveredPending
+      ? 'El envío quedará entregado con cobro pendiente. Si ya cobraste, elige Cobrado y el tipo de pago.'
+      : pending ? 'El importe se contará como pendiente de cobro.'
+      : !stateSelect.value ? 'Elige el estado de pago según la modalidad del envío.'
+      : paymentManual && !methodSelect.value ? 'Selecciona el medio que usaste para cobrar.'
+      : 'El importe se contará como cobrado.';
+  };
+  const setTracking = value => {
+    trackingSelect.value = value ?? '';
+    if (trackingSelect.selectedIndex < 0) trackingSelect.value = '';
+  };
+  const setOptions = (select, choices, value, placeholder) => {
+    select.replaceChildren();
+    if (!choices.includes(value)) {
+      selectOption(select, '', value || placeholder);
+      select.options[0].disabled = true;
+    }
+    choices.forEach(choice => selectOption(select, choice, choice));
+    select.value = choices.includes(value) ? value : '';
+  };
+  const setMethods = value => {
+    const choices = paymentOptions[stateSelect.value] || [];
+    setOptions(methodSelect, choices, value, 'Selecciona un medio');
+    methodSelect.disabled = choices.length < 2;
+  };
+  const setPayment = (state, method) => {
+    setOptions(stateSelect, Object.keys(paymentOptions), state, 'Selecciona un estado');
+    setMethods(method);
+  };
+  trackingSelect.addEventListener('change', () => { trackingManual = true; refreshEditor(); });
+  resetTracking.addEventListener('click', () => {
+    trackingManual = !trackingManual;
+    if (!trackingManual) setTracking(editingRecord.row.seguimiento);
+    refreshEditor();
+  });
+  stateSelect.addEventListener('change', () => {
+    paymentManual = true;
+    const methods = paymentOptions[stateSelect.value];
+    // Un cobro nuevo exige elegir el medio real. Solo el pago pendiente tiene un tipo único.
+    setMethods(methods.length === 1 ? methods[0] : '');
+    refreshEditor();
+  });
+  methodSelect.addEventListener('change', () => { paymentManual = true; refreshEditor(); });
+  resetPayment.addEventListener('click', () => {
+    paymentManual = !paymentManual;
+    if (!paymentManual) setPayment(editingRecord.row.estado_pago, editingRecord.row.tipo_pago);
+    else if (paymentOptions[stateSelect.value].length === 1) setMethods(paymentOptions[stateSelect.value][0]);
+    refreshEditor();
+  });
   tableBody.addEventListener('click', event => {
     const button = event.target.closest('[data-tracking-edit]');
     if (!button || savingTracking) return;
     editingRecord = records.find(record => record.row === rows[button.dataset.trackingEdit]);
     const row = editingRecord.row;
-    editor.querySelector('[data-tracking-code]').textContent = row.codigo_envio;
-    editor.querySelector('[data-tracking-original]').textContent = row.seguimiento || 'Sin informar';
-    trackingSelect.value = row.seguimiento_visible ?? '';
-    // Un valor anterior fuera de la lista se conserva hasta una elección explícita.
-    if (trackingSelect.selectedIndex < 0) trackingSelect.value = '';
-    previousTracking.hidden = !row.seguimiento_manual || !!trackingSelect.value;
-    previousTracking.textContent = previousTracking.hidden ? '' : `Estado manual actual: ${row.seguimiento_manual}`;
-    resetTracking.hidden = !row.seguimiento_manual;
+    const modality = editingRecord.modality;
+    const modeName = { CE: 'Contra entrega', CP: 'Pagado al enviar' }[modality];
+    editor.querySelector('[data-tracking-code]').textContent = [row.codigo_envio, modeName, valueText(row.total, 'total')].filter(Boolean).join(' · ');
+    editor.querySelector('[data-tracking-original]').textContent = [row.seguimiento, row.estado_pago, row.tipo_pago].map(value => value || 'Sin informar').join(' · ');
+    trackingManual = !!row.seguimiento_manual;
+    setTracking(row.seguimiento_visible);
+    previousTracking.textContent = `Estado manual actual: ${row.seguimiento_manual || ''}`;
+    const paymentReady = 'estado_pago_manual' in row && 'tipo_pago_manual' in row;
+    paymentOptions = paymentReady && config.payment_options[modality];
+    paymentSection.hidden = !paymentOptions;
+    paymentUnavailable.hidden = !!paymentOptions;
+    paymentUnavailable.textContent = paymentReady ? 'El pago manual solo está disponible para envíos CE y CP.' : 'La edición de pagos está pendiente de instalación.';
+    paymentManual = !!row.estado_pago_manual;
+    stateSelect.disabled = !paymentOptions;
+    methodSelect.disabled = !paymentOptions;
+    if (paymentOptions) setPayment(row.estado_pago_visible, row.tipo_pago_visible);
+    refreshEditor();
     trackingError.textContent = ''; trackingStatus.textContent = '';
     editor.showModal();
   });
   editor.querySelector('[data-tracking-cancel]').addEventListener('click', () => editor.close());
   editor.addEventListener('cancel', event => { if (savingTracking) event.preventDefault(); });
-  const saveTracking = async automatic => {
+  const saveTracking = async () => {
     if (savingTracking) return;
     const row = editingRecord.row;
     const id = Number(row.id);
     const data = new FormData();
     data.set('id', row.id); data.set('version', row.version); data.set('csrf_token', root.dataset.csrf);
-    data.set('accion', automatic ? 'seguimiento_automatico' : 'seguimiento_manual');
-    if (!automatic) data.set('seguimiento_manual', trackingSelect.value);
+    data.set('accion', 'editar_envio');
+    const keepTracking = trackingManual ? !trackingSelect.value || trackingSelect.value === row.seguimiento_manual : !row.seguimiento_manual;
+    const keepPayment = !paymentOptions || (paymentManual
+      ? stateSelect.value === row.estado_pago_manual && methodSelect.value === row.tipo_pago_manual
+      : !row.estado_pago_manual);
+    data.set('modo_seguimiento', keepTracking ? 'conservar' : trackingManual ? 'manual' : 'kupos');
+    if (trackingManual) data.set('seguimiento_manual', trackingSelect.value);
+    data.set('modo_pago', keepPayment ? 'conservar' : paymentManual ? 'manual' : 'kupos');
+    if (paymentOptions && paymentManual) {
+      data.set('estado_pago_manual', stateSelect.value);
+      data.set('tipo_pago_manual', methodSelect.value);
+    }
     savingTracking = true;
     trackingError.textContent = '';
-    for (const control of trackingForm.elements) control.disabled = true;
+    const enabled = Array.from(trackingForm.elements).filter(control => !control.disabled);
+    for (const control of enabled) control.disabled = true;
     try {
       const response = await fetch('actions/inventario.php', { method: 'POST', body: data, credentials: 'same-origin', headers: { Accept: 'application/json' } });
       const result = await response.json();
-      if (!result.ok) { trackingError.textContent = result.message || 'No se pudo guardar el seguimiento.'; return; }
-      row.seguimiento_manual = result.seguimiento_manual;
-      row.version = result.version;
+      if (!result.ok) { trackingError.textContent = result.message || 'No se pudieron guardar los cambios.'; return; }
+      for (const key of ['seguimiento_manual', 'estado_pago_manual', 'tipo_pago_manual', 'version']) {
+        if (key in result) row[key] = result[key];
+      }
       historyCache.delete(id); historyRequests.delete(id);
       indexRecord(editingRecord);
-      fillOptions('seguimiento', fieldMap.seguimiento);
+      for (const key of ['seguimiento', 'pago', 'tipo_pago']) fillOptions(key, fieldMap[key]);
       render();
       editor.close();
       const updated = tableBody.querySelector(`[data-tracking-edit="${row.id}"]`);
       trackingStatus.textContent = `${row.codigo_envio} · ${result.message}${updated ? '' : ' El envío ya no coincide con los filtros.'}`;
       (updated || tableBody.closest('.enc-inventory-table-wrap')).focus({ preventScroll: true });
     } catch (error) {
-      trackingError.textContent = 'No se pudo confirmar el guardado. Actualiza la página para verificar el seguimiento.';
+      trackingError.textContent = 'No se pudo confirmar el guardado. Actualiza la página para verificar los cambios.';
     } finally {
       savingTracking = false;
-      for (const control of trackingForm.elements) control.disabled = false;
+      for (const control of enabled) control.disabled = false;
     }
   };
-  trackingForm.addEventListener('submit', event => { event.preventDefault(); saveTracking(false); });
-  resetTracking.addEventListener('click', () => saveTracking(true));
+  trackingForm.addEventListener('submit', event => { event.preventDefault(); saveTracking(); });
   const rememberHistoryView = () => {
     if (activeId && activeMode === 'history' && body.querySelector('[data-history-event]')) expandedHistory.set(activeId, new Set(Array.from(body.querySelectorAll('[data-history-event][open]')).map(details => details.dataset.historyEvent)));
   };
@@ -539,7 +643,9 @@
     fact('Artículos', hasValue(row.articulos) ? String(row.articulos) : 'No informado'); used.add('articulos');
     const amount = row.tipo_origen === 'KUPOS' ? 'total' : 'importe_cobrado';
     fact(amount === 'total' ? 'Total' : 'Importe cobrado', hasValue(row[amount]) ? valueText(row[amount], amount) : 'No informado'); used.add(amount);
-    fact('Pago', row.estado_pago || row.tipo_pago || 'No informado', row.estado_pago ? row.tipo_pago : ''); used.add('estado_pago'); used.add('tipo_pago');
+    fact(row.estado_pago_manual ? 'Pago manual' : 'Pago', row.estado_pago_visible || row.tipo_pago_visible || 'No informado', row.estado_pago_visible ? row.tipo_pago_visible : '');
+    used.add('estado_pago'); used.add('tipo_pago');
+    if (row.estado_pago_manual) fact('Pago de Kupos', row.estado_pago || 'Sin informar', row.tipo_pago);
     fact('Documento', row.doc_fiscal || 'Sin documento fiscal', row.documento_fiscal); used.add('doc_fiscal'); used.add('documento_fiscal');
     body.append(facts);
     if (hasValue(row.revision_observacion)) {
@@ -598,8 +704,13 @@
     if (!result.historial.length) { body.append(node('p', 'Todavía no hay cambios registrados para esta encomienda.', 'enc-history-empty')); return; }
     addText(body, 'p', `${result.historial.length} ${result.historial.length === 1 ? 'evento' : 'eventos'}${result.hay_mas ? ' cargados' : ''}`, 'enc-history-count');
     const names = { ALTA: 'Encomienda registrada', INCORPORACION: 'Registro incorporado', CAMBIO: 'Datos actualizados', REVISION: 'Revisión actualizada', ARCHIVADO: 'Retirada del manifiesto', PDF_REEMPLAZADO: 'Manifiesto reemplazado',
-      SEGUIMIENTO_MANUAL: 'Seguimiento manual guardado', SEGUIMIENTO_AUTOMATICO: 'Seguimiento automático restablecido' };
-    const historyLabels = { ...labels, seguimiento: 'Seguimiento Kupos', seguimiento_manual: 'Seguimiento visible' };
+      SEGUIMIENTO_MANUAL: 'Seguimiento manual guardado', SEGUIMIENTO_AUTOMATICO: 'Seguimiento automático restablecido',
+      PAGO_MANUAL: 'Pago manual guardado', PAGO_AUTOMATICO: 'Pago automático restablecido', SEGUIMIENTO_PAGO: 'Seguimiento y pago actualizados' };
+    const historyLabels = { ...labels, seguimiento: 'Seguimiento Kupos', seguimiento_manual: 'Seguimiento visible',
+      estado_pago_manual: 'Estado de pago visible', tipo_pago_manual: 'Tipo de pago visible' };
+    if (result.row.tipo_origen === 'KUPOS') {
+      historyLabels.estado_pago = 'Estado de pago Kupos'; historyLabels.tipo_pago = 'Tipo de pago Kupos';
+    }
     result.historial.forEach(event => {
       const entry = node('article', undefined, 'enc-history-event');
       const heading = addText(entry, 'header'); addText(heading, 'strong', names[event.accion] || String(event.accion || 'Evento').replaceAll('_', ' '));
@@ -620,8 +731,9 @@
           const tbody = addText(table, 'tbody');
           changes.forEach(([field, change]) => {
             const display = value => {
-              if (field !== 'seguimiento_manual') return valueText(value, field);
-              return value == null ? `${event.seguimiento_kupos || 'Sin informar'} (Kupos)` : `${value} (manual)`;
+              if (!field.endsWith('_manual')) return valueText(value, field);
+              const original = event[field.replace(/_manual$/, '_kupos')];
+              return value == null ? `${original || 'Sin informar'} (Kupos)` : `${value} (manual)`;
             };
             const tr = addText(tbody, 'tr');
             addText(tr, 'th', labelFor(field)).scope = 'row';
