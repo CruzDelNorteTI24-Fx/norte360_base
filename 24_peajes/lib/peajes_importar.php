@@ -313,12 +313,14 @@ function pje_import_validate(mysqli $conn, array $rows, array &$report, bool $al
             pje_import_issue($report, false, $line, 'Placa vacía o sin coincidencia en el maestro.');
         }
         $purchase = (int)($row['CODIGO_TIPOCOMPRA'] ?? 0);
-        $code = is_numeric($row['CODIGO'] ?? null) ? (float)$row['CODIGO'] : 0.0;
+        $code = trim((string)($row['CODIGO'] ?? ''));
+        $hasCode = (is_numeric($code) && (float)$code != 0)
+            || (ctype_alnum($code) && !ctype_alpha($code) && !ctype_digit($code));
         $detr = (float)($row['DETRACCION'] ?? 0);
         $tn1 = (int)($row['codTN1'] ?? 0);
         $tn2 = (int)($row['codTN2'] ?? 0);
-        if (($purchase === 1 && ($code != 0 || $detr != 0 || $tn1 !== 0 || $tn2 !== 0))
-            || ($purchase === 2 && ($code == 0 || $detr == 0 || $tn1 !== 26 || $tn2 !== 1))) {
+        if (($purchase === 1 && ($hasCode || $detr != 0 || $tn1 !== 0 || $tn2 !== 0))
+            || ($purchase === 2 && (!$hasCode || $detr == 0 || $tn1 !== 26 || $tn2 !== 1))) {
             pje_import_issue($report, false, $line, 'Revisa el tipo de compra, código, detracción y códigos TN.');
         }
     }
