@@ -1,5 +1,5 @@
 <?php
-session_start();
+require_once __DIR__ . '/../../layout/session_start_n360.php';
 header('Content-Type: application/json');
 if (!isset($_SESSION['usuario'])) { http_response_code(401); echo json_encode(['ok'=>false]); exit; }
 define('ACCESS_GRANTED', true);

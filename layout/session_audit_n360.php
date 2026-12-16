@@ -262,7 +262,7 @@ function n360_audit_login_failure(string $reason, ?int $userId = null, string $u
         $now = time();
         $client = n360_audit_client();
         $username = n360_audit_text($username, 120);
-        $kind = $reason === 'bloqueado' ? 'blocked' : 'failed';
+        $kind = in_array($reason, ['bloqueado', 'bloqueo_web'], true) ? 'blocked' : 'failed';
         $dedup = in_array($reason, ['bloqueado', 'csrf'], true)
             ? hash('sha256', serialize([$reason, $username, $client[0], intdiv($now, 60)])) : null;
         n360_audit_transaction($db, static function () use ($db, $now, $kind, $reason, $userId, $username, $client, $dedup) {

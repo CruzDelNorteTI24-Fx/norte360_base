@@ -1,8 +1,8 @@
 <?php
 define('ACCESS_GRANTED', true);
+require_once __DIR__ . '/../layout/session_start_n360.php';
+n360_web_require_user();
 require_once("../.c0nn3ct/db_securebd2.php");
-
-session_start();
 
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
     $_SESSION['prellenar_trabajador'] = [

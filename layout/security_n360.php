@@ -47,6 +47,13 @@ function n360_send_security_headers(): void {
 }
 
 function n360_start_secure_session(): void {
+    n360_open_php_session();
+    require_once __DIR__ . '/session_start_n360.php';
+}
+
+// Cerrar sesión debe seguir siendo posible si el registro privado no está disponible.
+// Para autorizar una petición se usa siempre n360_start_secure_session().
+function n360_open_php_session(): void {
     if (session_status() === PHP_SESSION_ACTIVE) {
         return;
     }

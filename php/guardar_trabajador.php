@@ -1,8 +1,7 @@
 <?php
 ini_set('session.gc_maxlifetime', (string) (8 * 60 * 60));
 define('ACCESS_GRANTED', true);
-require_once("../.c0nn3ct/db_securebd2.php");
-session_start();
+require_once __DIR__ . '/../layout/session_start_n360.php';
 
 if ($_SERVER["REQUEST_METHOD"] !== "POST") {
     header("Location: ../01_contratos/nregrcdn_h.php");
@@ -13,6 +12,8 @@ if (!isset($_SESSION['usuario'])) {
     http_response_code(401);
     die("Tu sesion expiro. Vuelve a iniciar sesion e intenta registrar nuevamente.");
 }
+
+require_once("../.c0nn3ct/db_securebd2.php");
 
 function n360_registro_trabajador_csrf_valido(?string $token): bool {
     $stored = $_SESSION['csrf_tokens']['registro_trabajador']['value'] ?? '';

@@ -1,6 +1,6 @@
 <?php
 // 01_contratos/planillas/planillas_api.php
-session_start();
+require_once __DIR__ . '/../../layout/session_start_n360.php';
 if (!isset($_SESSION['usuario'])) { http_response_code(401); exit; }
 define('ACCESS_GRANTED', true);
 require_once("../../.c0nn3ct/db_securebd2.php");

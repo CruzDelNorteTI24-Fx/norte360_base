@@ -1,5 +1,5 @@
 <?php
-session_start();
+require_once __DIR__ . '/../layout/session_start_n360.php';
 require_once __DIR__ . '/flota_evidencias_lib.php';
 
 function n360_flota_evidence_json(bool $ok, array $data = [], string $message = '', int $status = 200): void

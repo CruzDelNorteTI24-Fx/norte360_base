@@ -3,9 +3,7 @@ if (!defined('N360_ADMIN_CATALOG')) {
     exit('Acceso no permitido.');
 }
 
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
+require_once __DIR__ . '/../layout/session_start_n360.php';
 
 if (!isset($_SESSION['usuario'])) {
     header('Location: ../login/login.php');
@@ -154,7 +152,7 @@ function n360_admin_permissions_by_user(mysqli $conn): array {
     return $grouped;
 }
 
-function n360_admin_render_head(string $title): void {
+function n360_admin_render_head(string $title, ?string $stylesheet = null): void {
     ?>
     <!DOCTYPE html>
     <html lang="es">
@@ -170,6 +168,9 @@ function n360_admin_render_head(string $title): void {
         <link rel="stylesheet" href="<?= n360_asset('assets/css/footer_n360.css') ?>">
         <link rel="stylesheet" href="<?= n360_asset('assets/css/content_n360.css') ?>">
         <link rel="stylesheet" href="<?= n360_asset('assets/css/admin_catalogos_n360.css') ?>?v=20260803-patr">
+        <?php if ($stylesheet !== null): ?>
+            <link rel="stylesheet" href="<?= n360_asset($stylesheet) ?>">
+        <?php endif; ?>
     </head>
     <body>
     <?php

@@ -1,0 +1,57 @@
+.admin-cat-shell, .admin-cat-panel { min-width: 0; }
+.users-table .admin-cat-avatar { display: grid; margin: 0; font-size: 14px; font-weight: 800; color: #1f6694; }
+.admin-cat-panel__head { flex-wrap: wrap; align-items: center; }
+.users-history, .users-action, .users-controls button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    white-space: nowrap;
+    padding: 9px 12px;
+    border: 1px solid #c7d7e5;
+    border-radius: 7px;
+    background: #fff;
+    color: #234762;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+}
+.users-action { min-width: 128px; color: #a32736; border-color: #ebc8cc; }
+.users-action[data-blocked="1"] { color: #126348; border-color: #afd8c9; }
+.users-action:hover, .users-history:hover, .users-controls button:hover { background: #f2f7fb; }
+.users-state { background: #e3f6ef; color: #116344; }
+.users-state[data-blocked="1"] { background: #ffeaed; color: #a32736; }
+.users-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.users-notice:not(:empty) { padding: 12px 18px; color: #126348; background: #e3f6ef; font-weight: 700; }
+#users-dialog {
+    width: min(420px, 92vw);
+    padding: 0;
+    margin: auto;
+    border: 0;
+    border-radius: 12px;
+    color: #243447;
+    box-shadow: 0 20px 65px #10223642;
+}
+#users-dialog::backdrop { background: #10223699; }
+#users-dialog h2 { margin: 0; padding: 19px 22px; color: white; background: #16364e; font-size: 19px; }
+#users-dialog p { margin: 20px 22px; line-height: 1.55; overflow-wrap: anywhere; }
+.users-error { color: #a32736; font-weight: 700; }
+.users-error:empty { display: none; }
+.users-controls { display: flex; justify-content: flex-end; gap: 10px; padding: 0 20px 20px; }
+.users-controls [type="submit"] { background: #126348; color: #fff; border-color: transparent; }
+#users-dialog[data-action="bloquear"] [type="submit"] { background: #ac2e3e; }
+.users-controls button:disabled { cursor: wait; opacity: .65; }
+@media (max-width: 620px) {
+    .admin-cat-hero { padding: 20px; grid-template-columns: 1fr; }
+    .users-table, .users-table tbody { display: block; min-width: 0; }
+    .users-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+    .users-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px; border-bottom: 1px solid #d8e5ef; }
+    .users-table td { padding: 0; border: 0; font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
+    .users-table td:first-child, .users-table td:last-child { flex-basis: 100%; }
+    .users-table td:nth-child(3) { margin-left: auto; }
+    .users-table .admin-cat-user { min-width: 0; }
+    .users-table td:nth-child(5)::before { content: "DNI "; color: #61768a; }
+    .users-table td:nth-child(6)::before { content: "Sede "; color: #61768a; }
+}

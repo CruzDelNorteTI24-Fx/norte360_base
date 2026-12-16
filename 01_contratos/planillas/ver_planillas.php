@@ -1,6 +1,6 @@
 <?php
 // 01_contratos/planillas/ver_planillas.php
-session_start();
+require_once __DIR__ . '/../../layout/session_start_n360.php';
 if (!isset($_SESSION['usuario'])) { header("Location: ../../login/login.php"); exit(); }
 $permisos = ($_SESSION['permisos'] == 'all') ? [] : ($_SESSION['permisos'] ?? []);
 if ($_SESSION['web_rol'] !== 'Admin') {

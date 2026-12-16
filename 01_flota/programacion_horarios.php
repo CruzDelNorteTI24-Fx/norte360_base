@@ -1,5 +1,5 @@
 <?php
-session_start();
+require_once __DIR__ . '/../layout/session_start_n360.php';
 
 $QR_PROG_TOKEN = 'KfQxLmNvRpTsYzAaBcDeFgHiJkLmNoPqRsTuVwXyZaBcEfGh';
 $modo_qr_programacion = (

@@ -1,7 +1,7 @@
 <?php
 // ../php/actualizar_observaciones.php
 declare(strict_types=1);
-session_start();
+require_once __DIR__ . '/../layout/session_start_n360.php';
 
 header('Content-Type: text/plain; charset=utf-8');
 

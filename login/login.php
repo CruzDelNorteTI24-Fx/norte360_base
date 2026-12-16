@@ -6,6 +6,9 @@ n360_start_secure_session();
 $csrfToken = n360_csrf_token('login');
 
 $errorMessages = [
+    'web_blocked' => 'Tu acceso al sistema web ha sido bloqueado. Comunícate con el administrador.',
+    'revoked' => 'Tu sesión ya no está vigente. Vuelve a iniciar sesión.',
+    'unavailable' => 'No se pudo verificar el acceso web. Intenta nuevamente en unos momentos.',
     '1' => 'Usuario o contraseña incorrectos.',
     'csrf' => 'La sesión expiró. Intenta ingresar nuevamente.',
     'blocked' => 'Demasiados intentos. Espera unos minutos antes de volver a intentar.',

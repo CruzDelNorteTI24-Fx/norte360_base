@@ -1,5 +1,5 @@
 <?php
-session_start();
+require_once __DIR__ . '/../../../layout/session_start_n360.php';
 define('ACCESS_GRANTED', true);
 require_once("../../../.c0nn3ct/db_securebd2.php");
 require_once __DIR__ . "/../../checklist_evidencia_lib.php";

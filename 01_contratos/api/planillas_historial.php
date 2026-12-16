@@ -1,6 +1,6 @@
 <?php
 // 01_contratos/api/planillas_historial.php
-session_start();
+require_once __DIR__ . '/../../layout/session_start_n360.php';
 header('Content-Type: application/json; charset=utf-8');
 
 if (!isset($_SESSION['usuario'])) {

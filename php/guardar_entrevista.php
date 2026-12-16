@@ -1,9 +1,8 @@
 <?php
 define('ACCESS_GRANTED', true);
+require_once __DIR__ . '/../layout/session_start_n360.php';
+n360_web_require_user();
 require_once("../.c0nn3ct/db_securebd2.php");
-
-// 🔐 Iniciar sesión para acceder al token guardado
-session_start();
 
 // 🛡 Validación CSRF
 if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {

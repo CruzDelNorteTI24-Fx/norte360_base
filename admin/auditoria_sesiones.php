@@ -70,13 +70,16 @@ function n360_audit_country(string $ip): string
     }
 }
 
-$tabs = ['sesiones' => 'Sesiones', 'accesos' => 'Inicios de sesión', 'navegacion' => 'Navegación'];
+$tabs = ['sesiones' => 'Sesiones', 'accesos' => 'Inicios de sesión', 'navegacion' => 'Navegación', 'bloqueos' => 'Bloqueos web'];
 $states = ['activa' => 'Activa', 'ausente' => 'Ausente', 'inactiva' => 'Inactiva', 'cerrada' => 'Cerrada'];
 $results = ['success' => 'Exitoso', 'failed' => 'Fallido', 'blocked' => 'Bloqueado'];
+$changes = ['web_block' => 'Bloqueo', 'web_unblock' => 'Desbloqueo', 'web_uncertain' => 'Sin confirmar'];
 $reasons = ['' => '—', 'csrf' => 'Verificación de solicitud', 'incompleto' => 'Datos incompletos',
-    'bloqueado' => 'Límite de intentos', 'credenciales' => 'Credenciales rechazadas', 'error_interno' => 'Error de validación'];
+    'bloqueado' => 'Límite de intentos', 'bloqueo_web' => 'Acceso web bloqueado por administración',
+    'credenciales' => 'Credenciales rechazadas', 'error_interno' => 'Error de validación'];
 $tab = n360_audit_filter('tab');
 $tab = isset($tabs[$tab]) ? $tab : 'sesiones';
+if ($tab === 'bloqueos') $results = $changes;
 $status = n360_audit_filter('estado');
 $status = isset(($tab === 'sesiones' ? $states : $results)[$status]) ? $status : '';
 $username = n360_audit_text(n360_audit_filter('usuario'), 120);
@@ -132,6 +135,8 @@ try {
         } elseif ($status !== '') {
             $conditions[] = 'kind = ?';
             $params[] = $status;
+        } elseif ($tab === 'bloqueos') {
+            $conditions[] = "kind IN ('web_block', 'web_unblock', 'web_uncertain')";
         } else {
             $conditions[] = "kind IN ('success', 'failed', 'blocked')";
         }
@@ -243,7 +248,7 @@ $moduleLabels = ['admin' => 'Administración', '01_flota' => 'Flota', '01_fcombu
                     <button type="submit">Filtrar</button>
                 </form>
                 <?php if ($sessionsTab): ?>
-                    <p class="session-audit-help">Activa hasta 10 minutos de última actividad. Ausente hasta 30 minutos. Inactiva después de 30 minutos. Cerrada al usar Cerrar sesión.</p>
+                    <p class="session-audit-help">Activa hasta 10 minutos de última actividad. Ausente hasta 30 minutos. Inactiva después de 30 minutos. Cerrada al salir o al bloquear la cuenta.</p>
                 <?php endif; ?>
                 <div class="session-audit-scroll">
                     <table>
@@ -251,6 +256,7 @@ $moduleLabels = ['admin' => 'Administración', '01_flota' => 'Flota', '01_fcombu
                             <?php $headers = match ($tab) {
                                 'sesiones' => ['Usuario', 'Sesión', 'Estado', 'Primera observación', 'Última actividad', 'IP', 'Dispositivo', 'Navegador', 'País aproximado'],
                                 'accesos' => ['Fecha', 'Usuario', 'Sesión', 'Resultado', 'Motivo', 'IP', 'Dispositivo', 'Navegador', 'País aproximado'],
+                                'bloqueos' => ['Fecha', 'Usuario afectado', 'Sesión del administrador', 'Acción', 'Administrador', 'IP', 'Dispositivo', 'Navegador', 'País aproximado'],
                                 default => ['Fecha', 'Usuario', 'Sesión', 'Módulo', 'Página'],
                             }; ?>
                             <?php foreach ($headers as $heading): ?><th scope="col"><?= n360_audit_h($heading) ?></th><?php endforeach; ?>
@@ -271,7 +277,10 @@ $moduleLabels = ['admin' => 'Administración', '01_flota' => 'Flota', '01_fcombu
                                 <td><?= n360_audit_h($dateLabel((int)$row['occurred_at'])) ?></td>
                                 <td><?= n360_audit_h($row['username'] ?: 'Sin cuenta identificada') ?></td>
                                 <td><?= n360_audit_h($row['session_ref'] ?: '—') ?></td>
-                                <?php if ($tab === 'accesos'): ?>
+                                <?php if ($tab === 'bloqueos'): ?>
+                                    <td><?= n360_audit_h($changes[$row['kind']]) ?></td>
+                                    <td><?= n360_audit_h($row['reason']) ?></td>
+                                <?php elseif ($tab === 'accesos'): ?>
                                     <td><span class="session-audit-state" data-state="<?= n360_audit_h($row['kind']) ?>"><?= n360_audit_h($results[$row['kind']] ?? '—') ?></span></td>
                                     <td><?= n360_audit_h($reasons[$row['reason']] ?? '—') ?></td>
                                 <?php else: ?>

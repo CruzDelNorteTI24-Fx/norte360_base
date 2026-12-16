@@ -1,5 +1,5 @@
 <?php
-session_start();
+require_once __DIR__ . '/../../layout/session_start_n360.php';
 if ($_SESSION['web_rol'] !== 'Admin') exit('No autorizado');
 define('ACCESS_GRANTED', true);
 

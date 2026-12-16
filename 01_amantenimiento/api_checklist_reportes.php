@@ -1,5 +1,5 @@
 <?php
-session_start();
+require_once __DIR__ . '/../layout/session_start_n360.php';
 
 if (!isset($_SESSION['usuario'])) {
     http_response_code(401);

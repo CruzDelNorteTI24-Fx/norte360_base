@@ -1,5 +1,5 @@
 <?php
-session_start();
+require_once __DIR__ . '/../layout/session_start_n360.php';
 
 $QR_CONDT_TOKEN = 'QmZrTnYpLaXcVeBsNtumamacalatasileesestodJfHgKuOpWiErTyUiAsDfGhparamichatbbnosinoparaelsapoJkLzXcVb';
 $modo_qr_conductores = (

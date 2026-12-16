@@ -1,5 +1,6 @@
 <?php
-session_start();
+require_once __DIR__ . '/../../layout/session_start_n360.php';
+n360_web_require_user();
 define('ACCESS_GRANTED', true);
 require_once("../../.c0nn3ct/db_securebd2.php");
 

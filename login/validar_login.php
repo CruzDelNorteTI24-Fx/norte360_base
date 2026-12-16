@@ -132,6 +132,7 @@ if ($resultado->num_rows !== 1) {
 }
 
 $fila = $resultado->fetch_assoc();
+$stmt->close();
 $claveBd = (string)($fila['contrasena'] ?? '');
 
 if (!hash_equals($claveBd, $claveHash)) {
@@ -140,10 +141,22 @@ if (!hash_equals($claveBd, $claveHash)) {
 }
 
 n360_login_rate_clear($usuario);
+try {
+    $webVersion = n360_web_login_version($conn, (int)$fila['id_usuario']);
+} catch (Throwable $error) {
+    n360_audit_login_failure('error_interno');
+    n360_login_redirect_error('', 'unavailable');
+}
+if ($webVersion === null) {
+    n360_audit_login_failure('bloqueo_web', (int)$fila['id_usuario'], (string)$fila['usuario']);
+    n360_login_redirect_error('', 'web_blocked');
+}
+
 $_SESSION = [];
 session_regenerate_id(true);
 
 $_SESSION['id_usuario'] = $fila['id_usuario'];
+$_SESSION['n360_web_version'] = $webVersion;
 $_SESSION['usuario'] = $fila['usuario'];
 $_SESSION['web_rol'] = $fila['web_rol'];
 $_SESSION['nombre'] = $fila['nombre'];
