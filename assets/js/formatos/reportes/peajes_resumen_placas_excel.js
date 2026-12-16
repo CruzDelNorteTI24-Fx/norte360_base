@@ -78,7 +78,8 @@
         if (report.conciliacion) {
             const {headers, groups, moneyColumns, cells} = window.N360PeajesConciliacion;
             const reconciliationRows = report.conciliacion.filas.map(row => cells(row).map((value, index) => {
-                if (value === null || !moneyColumns.includes(index)) return value;
+                if (value == null) return index === headers.length - 1 ? 'Pendiente' : null;
+                if (!moneyColumns.includes(index)) return value;
                 return value.replace(/[-.]/g, '').length <= 15 ? Number(value) : value;
             }));
             const groupHead = [null];
@@ -89,7 +90,7 @@
                 if (span > 1) merges.push({s: {r: 0, c: start}, e: {r: 0, c: start + span - 1}});
             }
             const sheet = addSheet(workbook, 'Conciliación bancaria', [groupHead, headers, ...reconciliationRows],
-                [28, 14, 22, 14, 19, 19, 19], moneyColumns, 1);
+                [28, 16, 24, 22, 16, 19, 19, 19], moneyColumns, 1);
             sheet['!merges'] = merges;
         }
         if (report.detallePeajes?.length) {

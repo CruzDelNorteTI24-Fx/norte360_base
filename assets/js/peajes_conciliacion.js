@@ -9,14 +9,15 @@
     const checkbox = document.querySelector('[data-pje-conciliacion]');
     const detailCheckbox = document.querySelector('[data-pje-incluir-detalle]');
     const dialog = document.querySelector('[data-pje-conciliacion-dialog]');
-    const headers = ['Período', 'Reg. peajes', 'Total detracciones', 'Mov. banco', 'Cargos BN', 'Abonos BN', 'Diferencia'];
+    const headers = ['Período', 'Reg. peajes', 'Reg. con detracción', 'Total detracciones',
+        'Mov. banco', 'Cargos BN', 'Abonos BN', 'Diferencia'];
     const groups = [
-        {label: 'Peajes', span: 2},
+        {label: 'Peajes', span: 3},
         {label: 'Banco de la Nación', span: 3},
         {label: 'Conciliación', span: 1}
     ];
-    const moneyColumns = [2, 4, 5, 6];
-    const explanation = 'Diferencia = neto bancario (abonos menos cargos) - detracciones de fechas con estado de cuenta.';
+    const moneyColumns = [3, 5, 6, 7];
+    const explanation = 'Diferencia = Abonos BN - Total detracciones. Los cargos son informativos.';
     const monthFormat = new Intl.DateTimeFormat('es-PE', {month: 'long', year: 'numeric', timeZone: 'UTC'});
     let reconciliation;
     let exporting = false;
@@ -29,7 +30,8 @@
         if (row.tipo === 'mes') {
             label = 'Subtotal ' + monthFormat.format(new Date(row.fecha + '-01T00:00:00Z'));
         }
-        return [label, row.registros, row.detraccion, row.movimientos, row.cargos, row.abonos, row.diferencia];
+        return [label, row.registros, row.registros_con_detraccion, row.detraccion,
+            row.movimientos, row.cargos, row.abonos, row.diferencia];
     }
 
     function chooseArchives(selection) {

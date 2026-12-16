@@ -27,26 +27,27 @@ function pje_conciliacion_cobertura(array $archivos, string $desde, string $hast
 }
 
 function pje_conciliacion_totales(array $filas, string $tipo, string $fecha, int $diasCubiertos, int $diasPeriodo): array {
-    $registros = $movimientos = 0;
-    $detraccion = $detraccionCubierta = $cargos = $abonos = [0, 0];
+    $registros = $registrosConDetraccion = $movimientos = 0;
+    $detraccion = $cargos = $abonos = [0, 0];
 
     foreach ($filas as $fila) {
         $registros += (int)$fila['registros'];
+        $registrosConDetraccion += (int)$fila['registros_con_detraccion'];
         $movimientos += (int)$fila['movimientos'];
         n360_bn_add_amount($detraccion, $fila['detraccion']);
-        n360_bn_add_amount($detraccionCubierta, $fila['detraccion_cubierta']);
         n360_bn_add_amount($cargos, $fila['cargos']);
         n360_bn_add_amount($abonos, $fila['abonos']);
     }
+    // Cada subtotal y el acumulado restan los dos importes visibles, incluso con estados pendientes.
     $diferencia = [
-        $abonos[0] - $cargos[0] - $detraccionCubierta[0],
-        $abonos[1] - $cargos[1] - $detraccionCubierta[1],
+        $abonos[0] - $detraccion[0],
+        $abonos[1] - $detraccion[1],
     ];
 
     return [
         'tipo' => $tipo, 'fecha' => $fecha, 'registros' => $registros,
+        'registros_con_detraccion' => $registrosConDetraccion,
         'detraccion' => n360_bn_amount_string($detraccion),
-        'detraccion_cubierta' => $diasCubiertos ? n360_bn_amount_string($detraccionCubierta) : null,
         'movimientos' => $diasCubiertos ? $movimientos : null,
         'cargos' => $diasCubiertos ? n360_bn_amount_string($cargos) : null,
         'abonos' => $diasCubiertos ? n360_bn_amount_string($abonos) : null,
@@ -69,8 +70,8 @@ function pje_conciliacion_resumen(array $peajes, array $banco, array $archivos, 
     $diarios = $meses = [];
     foreach ($porDia as $fecha => $fila) {
         $diasCubiertos = pje_conciliacion_cobertura($archivos, $fecha, $fecha);
-        $fila += ['registros' => 0, 'detraccion' => '0.00', 'movimientos' => 0, 'cargos' => '0.00', 'abonos' => '0.00'];
-        $fila['detraccion_cubierta'] = $diasCubiertos ? $fila['detraccion'] : null;
+        $fila += ['registros' => 0, 'registros_con_detraccion' => 0, 'detraccion' => '0.00',
+            'movimientos' => 0, 'cargos' => '0.00', 'abonos' => '0.00'];
         $diario = pje_conciliacion_totales([$fila], 'dia', $fecha, $diasCubiertos, 1);
         $diarios[] = $diario;
         $meses[substr($fecha, 0, 7)][] = $diario;
@@ -121,6 +122,7 @@ function pje_conciliacion_datos(mysqli $conn, array $periodo, array $elegidos, ?
     }
     $peajes = pje_fetch_all($conn,
         'SELECT clm_pje_FECHA AS fecha, COUNT(*) AS registros,
+                COUNT(CASE WHEN clm_pje_DETRACCION > 0 THEN 1 END) AS registros_con_detraccion,
                 COALESCE(SUM(clm_pje_DETRACCION), 0.00) AS detraccion
          FROM tb_peajes
          WHERE clm_pje_FECHA BETWEEN ? AND ?

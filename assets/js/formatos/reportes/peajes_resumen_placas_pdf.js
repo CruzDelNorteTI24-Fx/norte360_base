@@ -234,14 +234,14 @@
         const amount = formatSoles(String(total.diferencia).replace(/^-/, ''));
         let interpretation;
         if (difference > 0) {
-            interpretation = `El neto bancario supera las detracciones comparadas en ${amount}.`;
+            interpretation = `Los abonos del banco superan las detracciones en ${amount}.`;
         } else if (difference < 0) {
-            interpretation = `Las detracciones comparadas superan el neto bancario en ${amount}.`;
+            interpretation = `Las detracciones superan los abonos del banco en ${amount}.`;
         } else {
-            interpretation = `El neto bancario y las detracciones comparadas coinciden en ${formatSoles(total.detraccion_cubierta)}.`;
+            interpretation = `Los abonos del banco y las detracciones coinciden en ${formatSoles(total.detraccion)}.`;
         }
         if (total.cobertura === 'parcial') {
-            interpretation += ' El cálculo abarca las fechas con estado de cuenta.';
+            interpretation += ' El total incluye todas las detracciones del período y los abonos disponibles.';
         }
         return interpretation;
     }
@@ -250,7 +250,7 @@
         const {headers, groups, moneyColumns, explanation, cells} = window.N360PeajesConciliacion;
         const amount = new Intl.NumberFormat('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
         const formatSoles = value => 'S/ ' + amount.format(value);
-        const numericColumns = [1, 3, ...moneyColumns];
+        const numericColumns = headers.slice(1).map((_, index) => index + 1);
         const monthlyRows = report.filas.filter(row => row.tipo === 'mes' || row.tipo === 'total');
         const interpretation = reconciliationInterpretation(monthlyRows.find(row => row.tipo === 'total'), formatSoles);
         const groupHead = [{content: 'Mes', rowSpan: 2}, ...groups.map(({label, span}) => ({content: label, colSpan: span}))];
@@ -266,7 +266,7 @@
                 values[0] = month[0].toLocaleUpperCase('es-PE') + month.slice(1);
             }
             return values.map((value, index) => {
-                if (value == null) return '-';
+                if (value == null) return index === headers.length - 1 ? 'Pendiente' : '-';
                 if (moneyColumns.includes(index)) return formatSoles(value);
                 return numericColumns.includes(index) ? num(value) : value;
             });
