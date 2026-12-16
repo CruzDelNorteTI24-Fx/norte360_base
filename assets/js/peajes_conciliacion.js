@@ -18,11 +18,37 @@
     ];
     const moneyColumns = [3, 5, 6, 7];
     const explanation = 'Diferencia = Abonos BN - Total detracciones. Los cargos son informativos.';
+    const legendTitle = 'Configuración BN para peajes';
     const monthFormat = new Intl.DateTimeFormat('es-PE', {month: 'long', year: 'numeric', timeZone: 'UTC'});
     let reconciliation;
     let exporting = false;
 
     const formatDate = date => date.split('-').reverse().join('/');
+
+    function bankLegend(report) {
+        const rules = report.configuracion_peajes;
+        if (rules == null) return ['Configuración no disponible.'];
+        if (!rules.length) return ['No hay combinaciones activas.'];
+
+        const soles = new Intl.NumberFormat('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const list = new Intl.ListFormat('es-PE');
+        const byCheque = new Map();
+        for (const {codificacion, nro_cheque, abonos} of rules) {
+            const key = JSON.stringify([codificacion, nro_cheque]);
+            if (!byCheque.has(key)) {
+                const cheque = nro_cheque == null ? 'Sin cheque' : nro_cheque === '' ? 'Cheque vacío' : 'Cheque ' + nro_cheque;
+                byCheque.set(key, {code: codificacion, cheque, amounts: []});
+            }
+            byCheque.get(key).amounts.push(abonos);
+        }
+        return Array.from(byCheque.values(), ({code, cheque, amounts}) => {
+            const values = amounts.filter(value => value != null).map(value => 'S/ ' + soles.format(value));
+            const parts = [`Codificación ${code}`, cheque];
+            if (values.length) parts.push((values.length === 1 ? 'Abono de ' : 'Abonos de ') + list.format(values));
+            if (amounts.includes(null)) parts.push('Sin abono');
+            return parts.join(' · ');
+        });
+    }
 
     function cells(row) {
         let label = 'Total del período';
@@ -132,7 +158,7 @@
         }
     }
 
-    window.N360PeajesConciliacion = {headers, groups, moneyColumns, explanation, cells};
+    window.N360PeajesConciliacion = {headers, groups, moneyColumns, explanation, cells, legendTitle, bankLegend};
     checkbox?.addEventListener('change', () => {
         if (!checkbox.checked) reconciliation = null;
     });

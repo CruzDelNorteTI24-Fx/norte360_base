@@ -104,11 +104,26 @@ function pje_conciliacion_datos(mysqli $conn, array $periodo, array $elegidos, ?
             ]];
         }
     }
-    $banco = [];
-    if ($seleccion['included']) {
-        if (!n360_bn_peajes_ready($conn)) {
+    // Leer las reglas en la misma transacción que los importes, incluso si no tuvieron movimientos.
+    try {
+        $configuracion = pje_fetch_all($conn,
+            'SELECT codificacion,
+                    CASE WHEN tiene_cheque = 1 THEN nro_cheque END AS nro_cheque,
+                    CASE WHEN tiene_abono = 1 THEN abonos END AS abonos
+             FROM tb_conta_bn_combinaciones_peajes
+             WHERE activo = 1
+             ORDER BY codificacion, tiene_cheque, nro_cheque, tiene_abono, abonos');
+    } catch (mysqli_sql_exception $error) {
+        if ($error->getCode() !== 1146) {
+            throw $error;
+        }
+        if ($seleccion['included']) {
             throw new RuntimeException('La conciliación requiere la configuración de combinaciones de Peajes del Banco de la Nación.', 409);
         }
+        $configuracion = null;
+    }
+    $banco = [];
+    if ($seleccion['included']) {
         $scope = n360_bn_grid_scope(null, $periodo, $seleccion['included'], true);
         $scope['conditions'][] = 'p.codificacion IS NOT NULL';
         [$where, $params] = n360_bn_grid_filter_sql($scope, ['filters' => []]);
@@ -129,5 +144,5 @@ function pje_conciliacion_datos(mysqli $conn, array $periodo, array $elegidos, ?
          GROUP BY clm_pje_FECHA', 'ss', $periodo);
     $archivos = $seleccion['includedArchives'];
     return ['filas' => pje_conciliacion_resumen($peajes, $banco, $archivos, $periodo),
-        'archivos' => $archivos];
+        'archivos' => $archivos, 'configuracion_peajes' => $configuracion];
 }

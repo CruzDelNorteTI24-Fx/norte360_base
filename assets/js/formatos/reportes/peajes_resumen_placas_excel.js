@@ -49,9 +49,13 @@
             ['Total', number(kpis.total)], ['Detraccion', number(kpis.detraccion)]
         ];
         if (report.conciliacion) {
+            const {explanation, legendTitle, bankLegend} = window.N360PeajesConciliacion;
             summaryRows.push([], ['Conciliación bancaria', 'General del período'],
-                ['Cálculo', window.N360PeajesConciliacion.explanation],
-                ['Estados de cuenta', report.conciliacion.archivos.length]);
+                ['Cálculo', explanation]);
+            bankLegend(report.conciliacion).forEach((line, index) => {
+                summaryRows.push([index === 0 ? legendTitle : '', line]);
+            });
+            summaryRows.push(['Estados de cuenta', report.conciliacion.archivos.length]);
             for (const archivo of report.conciliacion.archivos) {
                 summaryRows.push([archivo.periodo_desde + ' a ' + archivo.periodo_hasta, archivo.archivo_nombre]);
             }

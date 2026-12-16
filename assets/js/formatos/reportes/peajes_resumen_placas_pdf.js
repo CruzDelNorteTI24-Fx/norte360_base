@@ -247,7 +247,7 @@
     }
 
     function drawReconciliation(doc, y, report) {
-        const {headers, groups, moneyColumns, explanation, cells} = window.N360PeajesConciliacion;
+        const {headers, groups, moneyColumns, explanation, cells, legendTitle, bankLegend} = window.N360PeajesConciliacion;
         const amount = new Intl.NumberFormat('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
         const formatSoles = value => 'S/ ' + amount.format(value);
         const numericColumns = headers.slice(1).map((_, index) => index + 1);
@@ -270,6 +270,13 @@
                 if (moneyColumns.includes(index)) return formatSoles(value);
                 return numericColumns.includes(index) ? num(value) : value;
             });
+        });
+        bankLegend(report).forEach((line, index) => {
+            body.push([
+                {content: index === 0 ? legendTitle : '', colSpan: 2,
+                    styles: {halign: 'left', fontStyle: 'bold', fillColor: palette.total}},
+                {content: line, colSpan: headers.length - 2, styles: {halign: 'left', fillColor: palette.stripe}}
+            ]);
         });
         return autoTable(doc, 'Conciliación bancaria por mes', headers, body, y, {
             head: [groupHead, columnHead],
