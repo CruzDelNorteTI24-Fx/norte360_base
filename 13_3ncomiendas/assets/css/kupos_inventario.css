@@ -7,7 +7,21 @@
 .enc-inventory-modal{z-index:10090;padding:0!important}
 html:has(#encInventoryModal.show){overflow:hidden}
 body:has(#encInventoryModal.show)>.modal-backdrop{z-index:10080}
-.enc-inventory-table td:first-child>strong{display:block;margin-top:6px}
+.enc-inventory-table td:nth-child(2)>strong{display:block;margin-top:6px}
+.enc-bulk-bar{position:sticky;top:82px;z-index:4;display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;margin:8px 0;padding:9px 13px;background:#edf6fe;color:#174b72;border:1px solid #c9e0f3;border-radius:9px;font-size:.85rem}
+.enc-bulk-bar>div{margin-right:auto}
+.enc-bulk-bar small{display:block;color:#496881;font-size:.76rem}
+.enc-bulk-bar .stock-btn:disabled,.enc-bulk-editor .stock-btn:disabled{opacity:.55;cursor:default}
+.enc-inventory-table:not(.has-bulk) .enc-bulk-cell{display:none}
+.enc-inventory-table .enc-bulk-cell{width:40px;min-width:40px;text-align:center;vertical-align:middle;padding:6px}
+.enc-bulk-cell input,.enc-bulk-confirm input{width:18px;height:18px;margin:0;vertical-align:middle;cursor:pointer;accent-color:#106fa8;flex-shrink:0}
+.enc-bulk-cell input:focus-visible{outline:3px solid #e5a325;outline-offset:3px}
+.enc-inventory-table tr.is-selected>td{background:#edf7ff}
+.enc-inventory-table tr.is-selected>td:first-child{box-shadow:inset 3px 0 #198ed0}
+.enc-bulk-confirm{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#edf6fe;border-radius:8px;color:#154264;font-size:.85rem;font-weight:650;cursor:pointer;text-wrap:balance}
+.enc-bulk-confirm:has(input:disabled){background:#f3f6f9;color:#566f85;cursor:default}
+@media(max-width:600px){.enc-bulk-bar{padding:8px;gap:4px 10px}.enc-bulk-bar>div{width:100%}.enc-bulk-bar .stock-btn{margin-left:auto}}
+@media(max-height:500px){.enc-bulk-bar{position:static}}
 .enc-kupos-panel [hidden]{display:none!important}
 .enc-entry-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}
 .enc-entry-option{display:flex;align-items:center;gap:14px;text-align:left;border:1px solid #cbdcf0;background:#fff;color:#193750;border-radius:12px;padding:18px;transition:border-color .15s,box-shadow .15s}

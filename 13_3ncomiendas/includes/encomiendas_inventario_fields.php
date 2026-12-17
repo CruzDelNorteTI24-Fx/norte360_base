@@ -67,12 +67,21 @@ function enc_inventory_physical_values(array $values): array {
 }
 
 function enc_inventory_update(mysqli $conn,int $id,array $values,bool $increment=true): void {
+    enc_inventory_update_group($conn,[$id],$values,$increment);
+}
+
+// Los IDs de un grupo ya están bloqueados y reciben los mismos valores.
+function enc_inventory_update_group(mysqli $conn,array $ids,array $values,bool $increment=true): int {
+    if (!$ids) return 0;
     $physical=enc_inventory_physical_values($values);
     $sets=[];$params=[];
     foreach ($physical as $field=>$value) {$sets[]='`'.$field.'`=?';$params[]=$value;}
     if ($increment) $sets[]='clm_encrevitem_version=clm_encrevitem_version+1';
-    if (!$sets) return;
-    $params[]=$id;
-    enc_execute($conn,'UPDATE tb_enc_manifiesto_revision_items SET '.implode(',',$sets).' WHERE clm_encrevitem_id=?',
-        str_repeat('s',count($params)),$params)->close();
+    if (!$sets) return 0;
+    $marks=implode(',',array_fill(0,count($ids),'?'));
+    $stmt=enc_execute($conn,'UPDATE tb_enc_manifiesto_revision_items SET '.implode(',',$sets).' WHERE clm_encrevitem_id IN ('.$marks.')',
+        str_repeat('s',count($params)).str_repeat('i',count($ids)),array_merge($params,$ids));
+    $affected=$stmt->affected_rows;
+    $stmt->close();
+    return $affected;
 }

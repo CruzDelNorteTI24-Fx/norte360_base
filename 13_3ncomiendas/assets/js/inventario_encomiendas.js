@@ -47,7 +47,7 @@
   const excelButton = root.querySelector('[data-inventory-excel]');
   const exportStatus = root.querySelector('[data-inventory-export-status]');
   const trackingStatus = root.querySelector('[data-tracking-status]');
-  const pageSize = 500;
+  const pageSize = config.filters.por_pagina;
   const missing = '__N360_SIN_DATO__';
   const filterFields = ['tipo_envio', 'pago', 'tipo_pago', 'seguimiento', 'estatus', 'revision'];
   const multiFields = { sucursal: 'Sucursal de origen informada', oficina_destino: 'Oficina de destino' };
@@ -284,8 +284,69 @@
     });
     paymentPanel.querySelector('[data-payment-ranking]').replaceChildren(fragment);
   };
-  const appendRow = row => {
+  const bulkBar = root.querySelector('[data-bulk-bar]');
+  const bulkAll = root.querySelector('[data-bulk-all]');
+  const bulkPage = bulkBar.querySelector('[data-bulk-page]');
+  const bulkClear = bulkBar.querySelector('[data-bulk-clear]');
+  const bulkOpen = bulkBar.querySelector('[data-bulk-open]');
+  // Los registros permanecen en memoria al paginar. Solo se reemplazan sus casillas.
+  const canSelect = ({ row }) => trackingReady && row.tipo_origen === 'KUPOS' && Number(row.activo) === 1;
+  let eligibleRecords = [];
+  const selected = new Set();
+  const pageChoices = new Map();
+  const selectionTotal = selection => {
+    let total = 0n, missing = 0;
+    for (const { row } of selection) {
+      const amount = paymentAmount(row.total);
+      if (amount === null) missing++;
+      else total += amount;
+    }
+    return (missing === selection.length ? 'Sin importe' : paymentMoney(total))
+      + (missing && missing < selection.length ? ' · ' + missing + ' sin importe' : '');
+  };
+  const syncSelection = () => {
+    const count = selected.size;
+    const total = eligibleRecords.length;
+    bulkBar.hidden = bulkAll.disabled = !total;
+    bulkPage.hidden = !pageChoices.size || pageChoices.size === total;
+    bulkClear.hidden = bulkOpen.disabled = !count;
+    bulkAll.indeterminate = count > 0 && count < total;
+    bulkAll.checked = count > 0 && count === total;
+    bulkBar.querySelector('[data-bulk-count]').textContent = 'Selección de ' + numberText(count) + ' de ' + shipmentCount(total)
+      + (count ? ' · ' + selectionTotal(Array.from(selected)) : '');
+  };
+  const markChoice = (box, checked) => {
+    box.checked = checked;
+    box.closest('tr').classList.toggle('is-selected', checked);
+  };
+  const replaceSelection = records => {
+    selected.clear();
+    for (const record of records) selected.add(record);
+    for (const [box, record] of pageChoices) markChoice(box, selected.has(record));
+    syncSelection();
+  };
+  bulkAll.addEventListener('change', () => replaceSelection(bulkAll.checked ? eligibleRecords : []));
+  bulkPage.addEventListener('click', () => replaceSelection(pageChoices.values()));
+  bulkClear.addEventListener('click', () => { replaceSelection([]); bulkAll.focus({ preventScroll: true }); });
+  tableBody.addEventListener('change', event => {
+    const record = pageChoices.get(event.target);
+    if (!record) return;
+    if (event.target.checked) selected.add(record);
+    else selected.delete(record);
+    markChoice(event.target, event.target.checked);
+    syncSelection();
+  });
+  const appendRow = record => {
+    const { row } = record;
     const tr = node('tr'); tr.dataset.inventoryRow = row.id;
+    const choice = addText(tr, 'td', undefined, 'enc-bulk-cell');
+    if (canSelect(record)) {
+      const box = addText(choice, 'input');
+      box.type = 'checkbox';
+      box.setAttribute('aria-label', 'Seleccionar envío ' + (row.codigo_envio || row.id));
+      pageChoices.set(box, record);
+      markChoice(box, selected.has(record));
+    }
     const cells = Array.from({ length: 8 }, () => { const td = node('td'); tr.append(td); return td; });
     addText(cells[0], 'span', row.tipo_origen, 'enc-inventory-source');
     const control = addText(cells[0], 'strong');
@@ -358,8 +419,11 @@
   const renderPage = (values = currentFilters()) => {
     page = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
     const fragment = document.createDocumentFragment();
-    filtered.slice((page - 1) * pageSize, page * pageSize).forEach(({ row }) => fragment.append(appendRow(row)));
-    if (!filtered.length) { const tr = node('tr'); const td = addText(tr, 'td', config.load_error ? 'La búsqueda no pudo completarse. Vuelve a buscar.' : records.length ? 'No hay encomiendas para estos filtros. Puedes limpiarlos sin repetir la búsqueda.' : 'No hay encomiendas para esta búsqueda.', 'enc-inventory-empty'); td.colSpan = 8; fragment.append(tr); }
+    pageChoices.clear();
+    filtered.slice((page - 1) * pageSize, page * pageSize).forEach(record => fragment.append(appendRow(record)));
+    tableBody.closest('table').classList.toggle('has-bulk', eligibleRecords.length > 0);
+    syncSelection();
+    if (!filtered.length) { const tr = node('tr'); const td = addText(tr, 'td', config.load_error ? 'La búsqueda no pudo completarse. Vuelve a buscar.' : records.length ? 'No hay encomiendas para estos filtros. Puedes limpiarlos sin repetir la búsqueda.' : 'No hay encomiendas para esta búsqueda.', 'enc-inventory-empty'); td.colSpan = 9; fragment.append(tr); }
     tableBody.replaceChildren(fragment); excelButton.disabled = !filtered.length;
     exportStatus.textContent = ''; trackingStatus.textContent = ''; renderPagers(); syncLocation(values);
   };
@@ -375,6 +439,9 @@
       if (!Object.keys(multiFields).every(field => !values[field].length || values[field].some(value => value === missing ? row[field] === null || row[field] === '' : String(row[field]) === value))) return false;
       return Object.entries(fieldMap).every(([filter, field]) => !values[filter] || (values[filter] === missing ? row[field] === null || row[field] === '' : String(row[field]) === values[filter]));
     });
+    // Cambiar filtros o guardar inicia una selección nueva. Paginar solo ejecuta renderPage.
+    selected.clear();
+    eligibleRecords = filtered.filter(canSelect);
     const counts = { total: filtered.length, articulos: 0, rezagados: 0, kupos: 0 };
     filtered.forEach(({ row }) => { counts.articulos += Number(row.articulos) || 0; counts.rezagados += Number(row.revision_estado === 'REZAGADO'); counts.kupos += Number(row.tipo_origen === 'KUPOS'); });
     Object.entries(counts).forEach(([key, value]) => { root.querySelector(`[data-inventory-kpi=${key}]`).textContent = numberText(value); });
@@ -540,10 +607,21 @@
   });
   editor.querySelector('[data-tracking-cancel]').addEventListener('click', () => editor.close());
   editor.addEventListener('cancel', event => { if (savingTracking) event.preventDefault(); });
+  const applyManualResult = (record, result) => {
+    for (const key of ['seguimiento_manual', 'estado_pago_manual', 'tipo_pago_manual', 'version']) {
+      if (key in result) record.row[key] = result[key];
+    }
+    const id = Number(record.row.id);
+    historyCache.delete(id); historyRequests.delete(id);
+    indexRecord(record);
+  };
+  const renderAfterEdit = () => {
+    for (const key of ['seguimiento', 'pago', 'tipo_pago']) fillOptions(key, fieldMap[key]);
+    render();
+  };
   const saveTracking = async () => {
     if (savingTracking) return;
     const row = editingRecord.row;
-    const id = Number(row.id);
     const data = new FormData();
     data.set('id', row.id); data.set('version', row.version); data.set('csrf_token', root.dataset.csrf);
     data.set('accion', 'editar_envio');
@@ -566,13 +644,8 @@
       const response = await fetch('actions/inventario.php', { method: 'POST', body: data, credentials: 'same-origin', headers: { Accept: 'application/json' } });
       const result = await response.json();
       if (!result.ok) { trackingError.textContent = result.message || 'No se pudieron guardar los cambios.'; return; }
-      for (const key of ['seguimiento_manual', 'estado_pago_manual', 'tipo_pago_manual', 'version']) {
-        if (key in result) row[key] = result[key];
-      }
-      historyCache.delete(id); historyRequests.delete(id);
-      indexRecord(editingRecord);
-      for (const key of ['seguimiento', 'pago', 'tipo_pago']) fillOptions(key, fieldMap[key]);
-      render();
+      applyManualResult(editingRecord, result);
+      renderAfterEdit();
       editor.close();
       const updated = tableBody.querySelector(`[data-tracking-edit="${row.id}"]`);
       trackingStatus.textContent = `${row.codigo_envio} · ${result.message}${updated ? '' : ' El envío ya no coincide con los filtros.'}`;
@@ -585,6 +658,120 @@
     }
   };
   trackingForm.addEventListener('submit', event => { event.preventDefault(); saveTracking(); });
+
+  const bulkEditor = root.querySelector('[data-bulk-editor]');
+  const bulkForm = bulkEditor.querySelector('form');
+  const bulkTracking = bulkForm.elements.seguimiento_manual;
+  const bulkConfirm = bulkForm.elements.confirmar;
+  const bulkSave = bulkForm.querySelector('[type=submit]');
+  const bulkError = bulkForm.querySelector('[data-bulk-error]');
+  const bulkPayments = Array.from(bulkForm.querySelectorAll('[data-bulk-payment]'), section => ({
+    section, code: section.dataset.bulkPayment, state: section.querySelector('[data-bulk-state]'),
+    method: section.querySelector('[data-bulk-method]'),
+  }));
+  let bulkSelection = [];
+  let savingBulk = false;
+  const setBulkMethods = ({ code, state, method }) => {
+    const choices = config.payment_options[code][state.value] || [];
+    setOptions(method, choices, choices.length === 1 ? choices[0] : '',
+      !state.value ? 'Sin cambios' : state.value === 'kupos' ? 'Según Kupos' : 'Selecciona un medio');
+    method.required = choices.length > 1;
+    method.disabled = !method.required;
+  };
+  const refreshBulk = () => {
+    const payments = bulkPayments.filter(group => !group.section.hidden && group.state.value);
+    const targets = bulkTracking.value ? bulkSelection
+      : bulkSelection.filter(record => payments.some(group => group.code === record.modality));
+    const incomplete = payments.some(({ method }) => method.required && !method.value);
+    bulkConfirm.disabled = !targets.length || incomplete;
+    bulkForm.querySelector('[data-bulk-confirm]').textContent = !targets.length ? 'Elige al menos un cambio.'
+      : incomplete ? 'Selecciona el tipo de pago para confirmar.'
+      : 'Confirmo los cambios para ' + shipmentCount(targets.length) + ' · ' + selectionTotal(targets);
+    bulkSave.disabled = bulkConfirm.disabled || !bulkConfirm.checked;
+  };
+  bulkForm.addEventListener('change', event => {
+    if (event.target !== bulkConfirm) bulkConfirm.checked = false;
+    const group = bulkPayments.find(item => item.state === event.target);
+    if (group) setBulkMethods(group);
+    refreshBulk();
+  });
+  bulkOpen.addEventListener('click', () => {
+    if (savingBulk) return;
+    bulkSelection = Array.from(selected);
+    if (!bulkSelection.length) return;
+    bulkForm.reset();
+    bulkError.textContent = trackingStatus.textContent = '';
+    bulkForm.querySelector('#encBulkSummary').textContent = 'Selección de ' + shipmentCount(bulkSelection.length)
+      + ' · ' + selectionTotal(bulkSelection);
+    const outside = bulkSelection.length - Array.from(pageChoices.values()).filter(record => selected.has(record)).length;
+    const otherPages = bulkForm.querySelector('[data-bulk-other-pages]');
+    otherPages.hidden = !outside;
+    otherPages.textContent = 'La selección incluye ' + shipmentCount(outside) + ' de otras páginas.';
+    const paymentReady = bulkSelection.every(({ row }) => 'estado_pago_manual' in row && 'tipo_pago_manual' in row);
+    for (const group of bulkPayments) {
+      const matches = bulkSelection.filter(record => record.modality === group.code);
+      group.section.hidden = !paymentReady || !matches.length;
+      setBulkMethods(group);
+      if (!group.section.hidden) group.section.querySelector('[data-bulk-subtotal]').textContent =
+        shipmentCount(matches.length) + ' · ' + selectionTotal(matches);
+    }
+    const others = bulkSelection.filter(record => record.modality === 'OTRO').length;
+    const unavailable = bulkForm.querySelector('[data-bulk-unavailable]');
+    unavailable.hidden = paymentReady && !others;
+    unavailable.textContent = paymentReady ? 'Solo puedes cambiar el seguimiento de ' + shipmentCount(others) + ' sin código CE o CP.'
+      : 'La edición de pagos está pendiente de instalación.';
+    refreshBulk();
+    bulkEditor.showModal();
+  });
+  bulkForm.querySelector('[data-bulk-cancel]').addEventListener('click', () => bulkEditor.close());
+  bulkEditor.addEventListener('cancel', event => { if (savingBulk) event.preventDefault(); });
+  bulkForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (savingBulk || bulkSave.disabled || !bulkConfirm.checked || !bulkSelection.length) return;
+    const data = new FormData();
+    data.set('csrf_token', root.dataset.csrf);
+    data.set('accion', 'editar_seleccion');
+    data.set('seleccion', JSON.stringify(bulkSelection.map(({ row }) => ({ id: Number(row.id), version: Number(row.version) }))));
+    data.set('modo_seguimiento', !bulkTracking.value ? 'conservar' : bulkTracking.value === 'kupos' ? 'kupos' : 'manual');
+    if (data.get('modo_seguimiento') === 'manual') data.set('seguimiento_manual', bulkTracking.value);
+    for (const { code, section, state, method } of bulkPayments) {
+      if (section.hidden || !state.value) continue;
+      const key = 'pagos[' + code + ']';
+      data.set(key + '[modo_pago]', state.value === 'kupos' ? 'kupos' : 'manual');
+      if (state.value !== 'kupos') {
+        data.set(key + '[estado_pago_manual]', state.value);
+        data.set(key + '[tipo_pago_manual]', method.value);
+      }
+    }
+    savingBulk = true;
+    bulkError.textContent = '';
+    bulkSave.textContent = 'Guardando…';
+    const enabled = Array.from(bulkForm.elements).filter(control => !control.disabled);
+    for (const control of enabled) control.disabled = true;
+    try {
+      const response = await fetch('actions/inventario.php', { method: 'POST', body: data, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      const result = await response.json();
+      if (!result.ok) { bulkError.textContent = result.message || 'No se pudo guardar la selección.'; return; }
+      const updates = new Map(result.actualizados.map(update => [Number(update.id), update]));
+      for (const record of bulkSelection) {
+        const update = updates.get(Number(record.row.id));
+        if (update) applyManualResult(record, update);
+      }
+      renderAfterEdit();
+      bulkEditor.close();
+      const unchanged = bulkSelection.length - updates.size;
+      trackingStatus.textContent = (updates.size === 1 ? 'Se actualizó ' : 'Se actualizaron ') + shipmentCount(updates.size)
+        + (unchanged ? ' y ' + shipmentCount(unchanged) + (unchanged === 1 ? ' quedó' : ' quedaron') + ' sin cambios.' : '.');
+      trackingStatus.scrollIntoView({ block: 'center' });
+    } catch (error) {
+      bulkError.textContent = 'No se pudo confirmar el guardado. Actualiza la página para verificar los cambios.';
+    } finally {
+      savingBulk = false;
+      bulkSave.textContent = 'Guardar selección';
+      for (const control of enabled) control.disabled = false;
+      if (bulkError.textContent) { bulkConfirm.checked = false; refreshBulk(); }
+    }
+  });
   const rememberHistoryView = () => {
     if (activeId && activeMode === 'history' && body.querySelector('[data-history-event]')) expandedHistory.set(activeId, new Set(Array.from(body.querySelectorAll('[data-history-event][open]')).map(details => details.dataset.historyEvent)));
   };
@@ -705,7 +892,8 @@
     addText(body, 'p', `${result.historial.length} ${result.historial.length === 1 ? 'evento' : 'eventos'}${result.hay_mas ? ' cargados' : ''}`, 'enc-history-count');
     const names = { ALTA: 'Encomienda registrada', INCORPORACION: 'Registro incorporado', CAMBIO: 'Datos actualizados', REVISION: 'Revisión actualizada', ARCHIVADO: 'Retirada del manifiesto', PDF_REEMPLAZADO: 'Manifiesto reemplazado',
       SEGUIMIENTO_MANUAL: 'Seguimiento manual guardado', SEGUIMIENTO_AUTOMATICO: 'Seguimiento automático restablecido',
-      PAGO_MANUAL: 'Pago manual guardado', PAGO_AUTOMATICO: 'Pago automático restablecido', SEGUIMIENTO_PAGO: 'Seguimiento y pago actualizados' };
+      PAGO_MANUAL: 'Pago manual guardado', PAGO_AUTOMATICO: 'Pago automático restablecido', SEGUIMIENTO_PAGO: 'Seguimiento y pago actualizados',
+      EDICION_MASIVA: 'Edición masiva de encomiendas' };
     const historyLabels = { ...labels, seguimiento: 'Seguimiento Kupos', seguimiento_manual: 'Seguimiento visible',
       estado_pago_manual: 'Estado de pago visible', tipo_pago_manual: 'Tipo de pago visible' };
     if (result.row.tipo_origen === 'KUPOS') {
@@ -814,7 +1002,7 @@
     const tbody = root.querySelector('.enc-inventory-table tbody');
     if (tbody) {
       const tr = document.createElement('tr'); const td = document.createElement('td');
-      td.colSpan = 8; td.className = 'enc-inventory-empty'; td.textContent = message; tr.append(td); tbody.replaceChildren(tr);
+      td.colSpan = 9; td.className = 'enc-inventory-empty'; td.textContent = message; tr.append(td); tbody.replaceChildren(tr);
     }
     root.querySelectorAll('[data-inventory-kpi]').forEach(kpi => { kpi.textContent = '-'; });
     const paymentContent = root.querySelector('[data-payment-content]'); if (paymentContent) paymentContent.hidden = true;

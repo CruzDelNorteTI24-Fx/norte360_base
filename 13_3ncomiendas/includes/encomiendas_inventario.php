@@ -15,6 +15,11 @@ const ENC_INVENTORY_PAYMENT_OPTIONS = [
     'CP' => ['Pagado' => ENC_INVENTORY_PAID_METHODS],
 ];
 
+function enc_inventory_modality(array $row): string {
+    preg_match('/^(CE|CP)-/i', (string)$row['codigo_envio'], $prefix);
+    return strtoupper($prefix[1] ?? 'OTRO');
+}
+
 // Validar contra la fila bloqueada. Un grupo sin editar conserva incluso valores históricos.
 function enc_inventory_manual_values(array $row, array $input): array {
     $values = [];
@@ -37,8 +42,7 @@ function enc_inventory_manual_values(array $row, array $input): array {
         }
         $state = $method = null;
         if ($paymentMode === 'manual') {
-            preg_match('/^(CE|CP)-/i', (string)$row['codigo_envio'], $prefix);
-            $code = strtoupper($prefix[1] ?? '');
+            $code = enc_inventory_modality($row);
             $state = $input['estado_pago_manual'] ?? null;
             $method = $input['tipo_pago_manual'] ?? null;
             $allowed = ENC_INVENTORY_PAYMENT_OPTIONS[$code] ?? [];
@@ -161,7 +165,10 @@ function enc_inventory_insert_many(mysqli $conn, string $table, array $rows, str
         }
         $stmt = enc_execute($conn, 'INSERT INTO ' . $table . ' (`' . implode('`,`',$fields) . '`) VALUES '
             . implode(',',array_fill(0,count($chunk),$pattern)) . $suffix, str_repeat('s',count($params)), $params);
+        // MySQLi puede devolver false sin lanzar una excepción. Nunca confirmar un historial incompleto.
+        $incomplete = $table==='tb_hist_enc_inventario' && $stmt->affected_rows!==count($chunk);
         $stmt->close();
+        if ($incomplete) throw new RuntimeException('No se pudo registrar todo el historial del inventario.');
     }
 }
 

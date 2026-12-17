@@ -2,12 +2,15 @@
 ob_start();
 define('N360_ENCOMIENDAS',true);
 require_once __DIR__ . '/../includes/encomiendas_inventario.php';
+require_once __DIR__ . '/../includes/encomiendas_inventario_masivo.php';
 $write = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
 enc_inventory_require_api('enc-tracking',$write);
+$bulk = $write && ($_POST['accion'] ?? '') === 'editar_seleccion';
 $id = max(0,(int)($write ? ($_POST['id'] ?? 0) : ($_GET['id'] ?? 0)));
-if (!$id) enc_json(false,'Encomienda no válida.',[],422);
+if (!$bulk && !$id) enc_json(false,'Encomienda no válida.',[],422);
 $conn = null; $status=200; $response=[];
 try {
+    if ($bulk) $selection = enc_inventory_bulk_input($_POST);
     $conn = enc_open_connection_json();
     if (!enc_inventory_ready($conn)) throw new InvalidArgumentException('La actualización del inventario está pendiente.');
     if (!$write) {
@@ -40,6 +43,8 @@ try {
             $response=['ok'=>true,'row'=>$row,'historial'=>$events,'hay_mas'=>$more,
                 'siguiente'=>$more && $events ? (int)$events[count($events)-1]['id'] : null];
         }
+    } elseif ($bulk) {
+        $response = enc_inventory_bulk_save($conn,$selection);
     } else {
         $action = $_POST['accion'] ?? 'revision';
         if ($action === 'revision') {
@@ -103,7 +108,8 @@ try {
             }
         } catch (Throwable $e) { $conn->rollback(); throw $e; }
     }
-} catch (InvalidArgumentException $e) { $status=422; $response=['ok'=>false,'message'=>$e->getMessage()]; }
+} catch (EncInventoryBulkConflict $e) { $status=409; $response=['ok'=>false,'message'=>$e->getMessage()]; }
+catch (InvalidArgumentException $e) { $status=422; $response=['ok'=>false,'message'=>$e->getMessage()]; }
 catch (Throwable $e) { enc_log($e); $status=500; $response=['ok'=>false,'message'=>'No se pudo completar la operación del inventario.']; }
 finally { if ($conn instanceof mysqli) $conn->close(); }
 http_response_code($status);

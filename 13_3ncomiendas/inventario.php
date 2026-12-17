@@ -109,12 +109,60 @@ enc_inventory_page_start('Inventario de encomiendas','Inventario');
 <p data-tracking-status class="enc-export-status" role="status"></p>
 <noscript><p class="stock-alert stock-alert--warning">Activa JavaScript para mostrar, filtrar y paginar los resultados de la búsqueda y exportar a Excel.</p></noscript>
 <div class="enc-pager enc-inventory-pager" data-inventory-pager></div>
+<div class="enc-bulk-bar" data-bulk-bar hidden>
+    <div><strong data-bulk-count role="status"></strong><small>La casilla de cabecera marca los Kupos activos de todas las páginas del filtro.</small></div>
+    <button type="button" class="enc-tracking-reset" data-bulk-page hidden>Seleccionar solo esta página</button>
+    <button type="button" class="enc-tracking-reset" data-bulk-clear hidden>Limpiar selección</button>
+    <button type="button" class="stock-btn stock-btn--primary stock-btn--sm" data-bulk-open aria-haspopup="dialog" disabled><i class="bi bi-pencil-square" aria-hidden="true"></i> Editar selección</button>
+</div>
 <div class="enc-inventory-table-wrap" tabindex="0" aria-label="Inventario de encomiendas"><table class="stock-table enc-inventory-table"><thead><tr>
+<th scope="col" class="enc-bulk-cell"><input type="checkbox" data-bulk-all aria-label="Seleccionar todos los envíos Kupos activos de todas las páginas filtradas" title="Seleccionar todos los Kupos activos de todas las páginas filtradas" disabled></th>
 <th>Origen / control</th><th>Envío / documento</th><th>Remitente / destinatario</th><th>Ruta / oficina</th><th>Seguimiento</th><th>Pago / importe</th><th>Revisión</th><th>Acciones</th>
 </tr></thead><tbody>
-<tr><td colspan="8" class="enc-inventory-empty">Cargando encomiendas…</td></tr>
+<tr><td colspan="9" class="enc-inventory-empty">Cargando encomiendas…</td></tr>
 </tbody></table></div>
 <div class="enc-pager enc-inventory-pager" data-inventory-pager></div></section>
+<dialog class="enc-tracking-editor enc-bulk-editor" aria-labelledby="encBulkTitle" aria-describedby="encBulkSummary" data-bulk-editor>
+    <form method="dialog">
+        <header><h2 id="encBulkTitle">Editar seguimiento y pago en lote</h2><p id="encBulkSummary"></p><p data-bulk-other-pages hidden></p></header>
+        <div class="enc-tracking-fields">
+            <label class="stock-field"><span>Seguimiento de toda la selección</span>
+                <select name="seguimiento_manual" autofocus>
+                    <option value="">Sin cambios</option>
+                    <?php foreach (ENC_INVENTORY_TRACKING_STATES as $tracking): ?>
+                    <option value="<?= enc_h($tracking) ?>"><?= enc_h($tracking) ?></option>
+                    <?php endforeach; ?>
+                    <option value="kupos">Volver al dato de Kupos</option>
+                </select>
+            </label>
+            <?php foreach (['CE'=>'Contra entrega','CP'=>'Pagado al enviar'] as $code=>$label): ?>
+            <section class="enc-edit-payment" data-bulk-payment="<?= $code ?>" aria-labelledby="encBulk<?= $code ?>" hidden>
+                <div class="enc-edit-heading"><h3 id="encBulk<?= $code ?>"><?= $code ?> · <?= $label ?> <span data-bulk-subtotal></span></h3></div>
+                <div class="enc-edit-payment-grid">
+                    <label class="stock-field"><span>Estado de pago</span>
+                        <select data-bulk-state>
+                            <option value="">Sin cambios</option>
+                            <?php foreach (array_keys(ENC_INVENTORY_PAYMENT_OPTIONS[$code]) as $state): ?>
+                            <option value="<?= enc_h($state) ?>"><?= enc_h($state) ?></option>
+                            <?php endforeach; ?>
+                            <option value="kupos">Volver al dato de Kupos</option>
+                        </select>
+                    </label>
+                    <label class="stock-field"><span>Tipo de pago</span><select data-bulk-method disabled></select></label>
+                </div>
+            </section>
+            <?php endforeach; ?>
+            <p data-bulk-unavailable hidden></p>
+            <p>Marcar «Entregado» por sí solo no registra un cobro. Los valores manuales se mantienen en las próximas importaciones.</p>
+            <label class="enc-bulk-confirm"><input type="checkbox" name="confirmar" required><span data-bulk-confirm></span></label>
+            <p data-bulk-error role="alert"></p>
+        </div>
+        <div class="enc-tracking-actions">
+            <button type="button" class="stock-btn stock-btn--soft" data-bulk-cancel>Cancelar</button>
+            <button type="submit" class="stock-btn stock-btn--primary" disabled>Guardar selección</button>
+        </div>
+    </form>
+</dialog>
 <dialog class="enc-tracking-editor" aria-labelledby="encTrackingTitle" data-tracking-editor>
     <form method="dialog">
         <header><h2 id="encTrackingTitle">Editar seguimiento y pago</h2><p data-tracking-code></p></header>
