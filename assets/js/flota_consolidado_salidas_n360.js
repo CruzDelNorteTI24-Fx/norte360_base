@@ -1631,9 +1631,38 @@
     return ['DOMINGO', 'LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO'][date.getUTCDay()];
   }
 
+  const routeTransferMarks = { TRANSBORDO: '(T)', TRANSBORDADO: '(TD)' };
+
+  function routeReportItem(index, estado) {
+    const number = String(index + 1).padStart(2, '0');
+    const mark = routeTransferMarks[estado];
+    if (!mark && estado !== 'OBSERVADO') return number;
+    // El asterisco se dibuja por separado para mantener el número en negro.
+    return { content: mark ? `${number} ${mark}` : number, routeState: estado };
+  }
+
+  function drawRouteObservedStar(doc, x, y) {
+    doc.saveGraphicsState();
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(220, 0, 0);
+    doc.text('*', x, y, { align: 'center' });
+    doc.restoreGraphicsState();
+  }
+
+  function drawRouteLegend(doc, pageW, pageH) {
+    const legend = `${routeTransferMarks.TRANSBORDO} Transbordo — Recibió pasajeros y continuó el viaje.    `
+      + `${routeTransferMarks.TRANSBORDADO} Transbordado — Sus pasajeros pasaron a otro bus.`;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(0, 0, 0);
+    // Entre el margen inferior de la tabla (22 mm) y la línea del pie (15 mm).
+    doc.text(legend, pageW / 2, pageH - 17.6, { align: 'center' });
+  }
+
   function routeReportBody(items) {
     return items.map((item, index) => [
-      String(index + 1).padStart(2, '0'),
+      routeReportItem(index, item.estado),
       formatIsoDate(item.fecha),
       routeReportDay(item.fecha),
       item.placa || '-',
@@ -1733,6 +1762,7 @@
           doc.setFontSize(8.5);
           doc.text(report.period || formatIsoDate(data[0].fecha), pageW / 2, 33, {align: 'center'});
           let y = 36.5;
+          const transferPages = new Set();
 
           groups.forEach((groupBlock) => {
             if (y + 38 > bottomLimit) {
@@ -1782,10 +1812,26 @@
                   cell.cell.styles.fillColor = [255, 255, 0];
                   cell.cell.styles.textColor = [0, 0, 0];
                 }
+              },
+              didDrawCell: function ({ section, column, cell }) {
+                if (section !== 'body' || column.index !== 0 || !cell.raw?.routeState) return;
+                const state = cell.raw.routeState;
+                if (state === 'OBSERVADO') {
+                  const end = cell.x + (cell.width + doc.getTextWidth(cell.text[0])) / 2;
+                  drawRouteObservedStar(doc, end + 1.3, cell.y + cell.height / 2 + 1);
+                } else if (routeTransferMarks[state]) {
+                  transferPages.add(doc.getCurrentPageInfo().pageNumber);
+                }
               }
             });
 
             y = (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : y) + 7;
+          });
+
+          // Varios grupos pueden compartir página. Solo se explica el transbordo una vez.
+          transferPages.forEach((page) => {
+            doc.setPage(page);
+            drawRouteLegend(doc, pageW, pageH);
           });
         }
       });
