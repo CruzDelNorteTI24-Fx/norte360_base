@@ -520,6 +520,37 @@
         return `Combustible_por_emision${sufijo ? '_' + sufijo : ''}`;
     };
 
+    const patronVdc = /(?<![\p{L}\p{N}_])VDC-([0-9]+)(?![\p{L}\p{N}_])/iu;
+    const compararVdc = new Intl.Collator('es-PE', { numeric: true }).compare;
+    const horaEmision = (mov) => mov.emision.split(' ')[1] || '';
+
+    const ordenarDiaPorHoraVdc = (movimientos) => {
+        const filas = movimientos.map((mov) => ({
+            mov, hora: horaEmision(mov), vdc: mov.observacion.match(patronVdc)?.[1] || ''
+        }));
+        const conHora = filas.filter((fila) => fila.hora).sort((a, b) =>
+            a.hora.localeCompare(b.hora) || compararVdc(a.vdc, b.vdc) || a.mov.id - b.mov.id);
+        conHora.forEach((fila, indice) => { fila.indice = indice; });
+        const conVdc = filas.filter((fila) => fila.vdc).sort((a, b) =>
+            compararVdc(a.vdc, b.vdc) || Number(!a.hora) - Number(!b.hora) || a.mov.id - b.mov.id);
+
+        // Al recorrer los VDC, avanzamos por las horas reales sin retroceder si un código está fuera de secuencia.
+        // Un VDC sin hora sigue al último código menor o igual ya ubicado, sin asignarle una hora ficticia.
+        const orden = [];
+        let siguiente = 0;
+        while (siguiente < conHora.length && !conHora[siguiente].vdc) orden.push(conHora[siguiente++].mov);
+        for (const fila of conVdc) {
+            if (!fila.hora) {
+                orden.push(fila.mov);
+                continue;
+            }
+            while (siguiente <= fila.indice) orden.push(conHora[siguiente++].mov);
+        }
+        while (siguiente < conHora.length) orden.push(conHora[siguiente++].mov);
+        const sinReferencia = filas.filter((fila) => !fila.hora && !fila.vdc).map((fila) => fila.mov);
+        return orden.concat(sinReferencia.sort((a, b) => a.id - b.id));
+    };
+
     const exportResumenPdf = async (grupos, secciones, contexto) => {
         const doc = await window.N360PDF.createDocument({
             orientation: 'landscape',
@@ -585,16 +616,19 @@
 
                 const textosDetalle = new WeakMap();
                 const detalle = [];
-                grupos.forEach((grupo) => {
+                const agregarMovimiento = (mov) => {
+                    const fecha = mov.fechaEmision ? mov.emision : fechaResumen(mov.fechaEmision);
+                    const sinHora = contexto.ordenVdc && mov.fechaEmision && !horaEmision(mov);
+                    detalle.push([
+                        sinHora ? { content: `${fecha}\nSin hora`, styles: { textColor: [137, 60, 18] } } : fecha,
+                        mov.id, tipoResumen[mov.tipo], mov.producto, mov.unidad, mov.nota,
+                        mov.grifo, mov.placa, observacionResumenPdf(mov.observacion),
+                        ...totalesResumen(mov, formatoSoles)
+                    ]);
+                };
+                const agregarSubtotal = (grupo) => {
                     const fecha = fechaResumen(grupo.fechaEmision);
                     const tipo = tipoResumen[grupo.tipo];
-                    grupo.movimientos.slice().sort((a, b) => a.id - b.id).forEach((mov) => {
-                        detalle.push([
-                            mov.fechaEmision ? mov.emision : fecha, mov.id, tipo, mov.producto, mov.unidad, mov.nota,
-                            mov.grifo, mov.placa, observacionResumenPdf(mov.observacion),
-                            ...totalesResumen(mov, formatoSoles)
-                        ]);
-                    });
                     const subtotal = [
                         { texto: 'Subtotal' }, { texto: fecha }, { texto: tipo, color: coloresEtiquetasPdf.get(tipo) },
                         { texto: `${grupo.producto} ${grupo.unidad}` }
@@ -614,12 +648,34 @@
                         },
                         ...totalesResumen(grupo, formatoSoles)
                     ]);
-                });
+                };
+                if (contexto.ordenVdc) {
+                    const dias = new Map();
+                    for (const grupo of grupos) {
+                        if (!dias.has(grupo.fechaEmision)) dias.set(grupo.fechaEmision, []);
+                        dias.get(grupo.fechaEmision).push(grupo);
+                    }
+                    for (const gruposDia of dias.values()) {
+                        ordenarDiaPorHoraVdc(gruposDia.flatMap((grupo) => grupo.movimientos)).forEach(agregarMovimiento);
+                        gruposDia.forEach(agregarSubtotal);
+                    }
+                } else {
+                    for (const grupo of grupos) {
+                        grupo.movimientos.slice().sort((a, b) => a.id - b.id).forEach(agregarMovimiento);
+                        agregarSubtotal(grupo);
+                    }
+                }
                 doc.addPage();
-                titulo('Detalle de movimientos por fecha de emisión', 36);
+                titulo(contexto.ordenVdc ? 'Detalle de movimientos por fecha de emisión, hora y VDC'
+                    : 'Detalle de movimientos por fecha de emisión', 36);
+                if (contexto.ordenVdc) {
+                    doc.setFont('helvetica', 'normal');
+                    doc.setFontSize(8);
+                    doc.text('Las filas con “Sin hora” se ubican por VDC cuando es posible. Su posición no confirma si ocurrieron antes o después de una compra.', left, 41);
+                }
                 doc.autoTable({
                     ...layout,
-                    startY: 41,
+                    startY: contexto.ordenVdc ? 45 : 41,
                     head: [['Fecha de emisión', 'Mov.', 'Tipo', 'Producto', 'Und.', 'Nota', 'Grifo', 'Placa',
                         'Observación', 'Cantidad', 'Importe (S/)']],
                     body: detalle,
@@ -755,6 +811,7 @@
         const columnasClasificacion = dialog.querySelectorAll('[data-comb-resumen-clasificacion-col]');
         const pdf = dialog.querySelector('[data-comb-resumen-pdf]');
         const excel = dialog.querySelector('[data-comb-resumen-excel]');
+        const ordenVdc = dialog.querySelector('[data-comb-resumen-orden-vdc]');
         const status = dialog.querySelector('[data-comb-resumen-status]');
         const error = dialog.querySelector('[data-comb-resumen-error]');
         const paneles = Array.from(dialog.querySelectorAll('[data-comb-resumen-panel]'));
@@ -900,7 +957,9 @@
             actualizarBotones();
             try {
                 const generar = esExcel ? exportResumenExcel : exportResumenPdf;
-                await generar(grupos, secciones, { filtros, alcance, porClasificacion, consolidadoDuenos });
+                await generar(grupos, secciones, {
+                        filtros, alcance, porClasificacion, consolidadoDuenos, ordenVdc: !esExcel && ordenVdc.checked
+                });
             } catch (exception) {
                 console.error(exception);
                 error.textContent = `No se pudo generar el ${formato} del resumen.`;

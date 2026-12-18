@@ -1243,6 +1243,10 @@ require_once __DIR__ . '/../layout/content_n360.php';
             <div class="comb-resumen-clasificaciones__opciones" data-comb-resumen-clasificaciones-opciones></div>
         </fieldset>
     </div>
+    <label class="stock-check mt-2">
+        <input type="checkbox" data-comb-resumen-orden-vdc autocomplete="off">
+        <span>Ordenar detalle del PDF por fecha de emisión, hora y VDC</span>
+    </label>
     <?php if (count($rows) >= 3000): ?>
         <p class="comb-resumen-limit" data-comb-resumen-limit>
             El historial alcanzó el límite de 3 000 filas. Acota las fechas para incluir todos los movimientos del período.
@@ -1536,7 +1540,7 @@ window.N360_NOTA_PDF_CONFIG = {
 <script src="<?= n360_asset('assets/js/formatos/notas/n360_nota_abastecimiento.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/nota_pdf_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/combustible_apuntes_n360.js?apuntes=2') ?>"></script>
-<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1') ?>"></script>
+<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1&orden-vdc=1') ?>"></script>
 <script src="<?= n360_asset('assets/js/sidebar_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/header_n360.js') ?>"></script>
 </body>
