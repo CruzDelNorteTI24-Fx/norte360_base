@@ -255,7 +255,8 @@
             && row.getClientRects().length > 0
             && window.getComputedStyle(row).visibility === 'visible');
 
-    const movimientosResumen = (porClasificacion, porDuenos) => filasVisiblesHistorial()
+    const patronFactura = /(?<![\p{L}\p{N}_])F[0-9]{3}-[0-9]{7,8}(?![\p{L}\p{N}_])/iu;
+    const movimientosResumen = (porDuenos) => filasVisiblesHistorial()
         .filter((row) => Object.hasOwn(tipoResumen, row.dataset.tipo))
         .map((row) => {
             const { tipo, fechaEmision, productoId, cantidad, monto } = row.dataset;
@@ -269,8 +270,8 @@
                 emision: getCellExportText(cells[12]),
                 productoId,
                 producto: clean(cells[5].textContent),
-                clasificacion: porClasificacion ? categoria : '',
-                esDevolucion: categoria === 'DEVOLUCIÓN',
+                clasificacion: categoria,
+                factura: tipo === 'ENTRADA' ? cells[13].textContent.match(patronFactura)?.[0].toUpperCase() : null,
                 unidad: clean(cells[6].textContent),
                 nota: getCellExportText(cells[3]),
                 grifoId: row.dataset.grifoId,
@@ -557,6 +558,7 @@
         return orden.concat(sinReferencia.sort((a, b) => a.id - b.id));
     };
 
+    const etiquetaSalida = (clase) => `Salidas [${clase}]`;
     const prepararDetalleEntreEntradas = (grupos) => {
         const dias = new Map();
         for (const grupo of grupos) {
@@ -586,7 +588,7 @@
                         referencia: mov,
                         nombre: !fecha ? 'Sin emisión' : entrada ? `Entrada #${mov.id}` : 'Sin entrada previa visible',
                         inicio: entrada && fecha ? mov : null,
-                        entradas: vacio(), salidas: vacio(), devoluciones: vacio(), registradas: vacio(),
+                        entradas: vacio(), salidas: vacio(), porClase: new Map(),
                         diferencia: 0, sinHora: 0
                     };
                     abiertos.set(clave, periodo);
@@ -594,11 +596,12 @@
                 if (entrada) {
                     acumularTotales(periodo.entradas, mov);
                 } else {
-                    acumularTotales(periodo.registradas, mov);
-                    acumularTotales(mov.esDevolucion ? periodo.devoluciones : periodo.salidas, mov);
+                    acumularTotales(periodo.salidas, mov);
+                    if (!periodo.porClase.has(mov.clasificacion)) periodo.porClase.set(mov.clasificacion, vacio());
+                    acumularTotales(periodo.porClase.get(mov.clasificacion), mov);
                     if (fecha && !horaEmision(mov)) periodo.sinHora++;
                 }
-                const neto = entrada ? mov.cantidad : mov.esDevolucion ? 0 : -mov.cantidad;
+                const neto = entrada ? mov.cantidad : -mov.cantidad;
                 periodo.diferencia += neto;
                 filas.push({ mov, periodo: periodo.nombre, neto });
             }
@@ -623,27 +626,30 @@
     const fechaLimite = (mov) => mov.emision + (horaEmision(mov) ? '' : ' sin hora');
 
     // Una sola fila indivisible mantiene juntos el desglose y la diferencia, incluso al cambiar de página.
-    const bloquePeriodoPdf = (doc, ancho, periodo, siguiente) => {
-        const { inicio, nombre, referencia } = periodo;
-        const desde = inicio ? `Cierre de la entrada #${inicio.id}   ·   ${fechaLimite(inicio)}` : nombre;
-        const hasta = siguiente ? `Antes de #${siguiente.id}   ·   ${fechaLimite(siguiente)}` : 'Fin del reporte';
+    const bloquePeriodoPdf = (doc, ancho, periodo) => {
+        const { inicio, nombre, referencia, porClase } = periodo;
+        const factura = inicio?.factura ? `Factura ${inicio.factura}` : 'Sin factura identificada';
+        const encabezado = inicio ? `Cierre de la entrada #${inicio.id}   ·   ${fechaLimite(inicio)}     |     ${factura}` : nombre;
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(8);
-        const titulo = doc.splitTextToSize(referencia.fechaEmision ? `${desde}     |     ${hasta}` : desde, ancho * .56 - 6);
+        const titulo = doc.splitTextToSize(encabezado, ancho * .56 - 6);
         const producto = doc.splitTextToSize(`${referencia.producto}   ·   ${referencia.grifo}`, ancho * .44 - 6);
         const altoTitulo = 4 + Math.max(titulo.length, producto.length) * 3.4;
+        const clases = [...porClase.keys()].sort((a, b) => a.localeCompare(b, 'es-PE'));
+        const filas = 1 + clases.length + (clases.length === 1 ? 0 : 1);
+        const altoFila = 6.5;
+        const altoCabecera = 6;
         return [{
-            content: '', colSpan: 11, periodo, titulo, producto, altoTitulo,
-            styles: { minCellHeight: altoTitulo + 32, cellPadding: 0 }
+            content: '', colSpan: 11, periodo, titulo, producto, altoTitulo, clases, altoCabecera, altoFila,
+            styles: { minCellHeight: altoTitulo + altoCabecera + filas * altoFila + 9, cellPadding: 0 }
         }];
     };
 
     const dibujarPeriodoPdf = (doc, cell) => {
-        const { periodo, titulo, producto, altoTitulo } = cell.raw;
-        const { entradas, salidas, devoluciones, registradas, diferencia, referencia, sinHora } = periodo;
-        const { x, y, width: ancho, height: alto } = cell;
+        const { periodo, titulo, producto, altoTitulo, clases, altoCabecera, altoFila } = cell.raw;
+        const { entradas, salidas, porClase, diferencia, referencia, sinHora } = periodo;
+        const { x, y, width: ancho } = cell;
         const cuerpo = y + altoTitulo;
-        const corte = x + ancho * .45;
         const fin = x + ancho;
         const tinta = [18, 42, 64];
         const tenue = [69, 90, 110];
@@ -654,55 +660,53 @@
             doc.setTextColor(...color);
             doc.text(valor, px, py, { align, baseline: 'middle' });
         };
-        const cantidad = (valor) => `${formatoCantidad.format(valor / 1000)} ${referencia.unidad}`;
+        const cantidad = (valor) => formatoCantidad.format(valor / 1000);
+        const colMov = x + ancho * .52;
+        const colCantidad = x + ancho * .77;
+        const colImporte = fin - 4;
 
         doc.setFillColor(224, 235, 245);
         doc.rect(x, y, ancho, altoTitulo, 'F');
         titulo.forEach((linea, i) => texto(linea, x + 3, y + 3.7 + i * 3.4, 8, tinta, 'left', true));
         producto.forEach((linea, i) => texto(linea, fin - 3, y + 3.7 + i * 3.4, 8, tinta, 'right', true));
 
-        // La resta usa solo cantidades. Los importes y el total registrado se leen en el desglose.
-        doc.setFillColor(246, 249, 252);
-        doc.rect(x, cuerpo, ancho, alto - altoTitulo, 'F');
+        doc.setFillColor(239, 244, 249);
+        doc.rect(x, cuerpo, ancho, altoCabecera, 'F');
+        const cabecera = cuerpo + altoCabecera / 2;
+        texto('Concepto', x + 10, cabecera, 7.5, tenue, 'left', true);
+        texto('Movimientos', colMov, cabecera, 7.5, tenue, 'center', true);
+        texto(`Cantidad (${referencia.unidad})`, colCantidad, cabecera, 7.5, tenue, 'right', true);
+        texto('Importe', colImporte, cabecera, 7.5, tenue, 'right', true);
+
+        let py = cuerpo + altoCabecera;
+        const fila = (signo, etiqueta, grupo, color) => {
+            const totalSalidas = grupo === salidas || (clases.length === 1 && grupo !== entradas);
+            const sinHoraTexto = totalSalidas && sinHora ? `  (${sinHora} sin hora)` : '';
+            doc.setFillColor(...(!signo ? [237, 242, 247] : [250, 252, 254]));
+            doc.rect(x, py, ancho, altoFila, 'F');
+            const medio = py + altoFila / 2;
+            texto(signo, x + 5, medio, 11, color, 'center', true);
+            texto(etiqueta, x + 10, medio, 8.5, color, 'left', true);
+            texto(formatoMovimientos.format(grupo.numeroMovimientos) + sinHoraTexto, colMov, medio, 8, tenue, 'center');
+            texto(cantidad(grupo.cantidad), colCantidad, medio, 8.5, tinta, 'right', true);
+            texto(formatoSoles.format(grupo.monto / 10000), colImporte, medio, 8.5, tinta, 'right');
+            py += altoFila;
+        };
+        fila('+', entradas.numeroMovimientos > 1 ? 'Entradas' : 'Entrada', entradas, verdePdf);
+        for (const clase of clases) {
+            const color = clase === 'NO HAY SIGUIENTE CORRELATIVO' ? [146, 64, 14] : coloresEtiquetasPdf.get(clase) || tinta;
+            fila('–', etiquetaSalida(clase), porClase.get(clase), color);
+        }
+        // Con una sola clasificación, su fila ya contiene el total.
+        if (clases.length !== 1) fila('', 'Total de salidas', salidas, tinta);
+
         doc.setFillColor(...(diferencia < 0 ? [255, 240, 237] : [228, 245, 237]));
-        doc.rect(x, cuerpo + 14, corte - x, 10, 'F');
-        const operacion = (signo, concepto, valor, py, color, resultado = false) => {
-            texto(signo, x + 5, cuerpo + py, 11, color, 'center', true);
-            texto(concepto, x + 10, cuerpo + py, resultado ? 9 : 8.5, color, 'left', true);
-            texto(valor, corte - 4, cuerpo + py, resultado ? 12 : 9, color, 'right', true);
-        };
-        operacion('+', entradas.numeroMovimientos > 1 ? 'Entradas' : 'Entrada', cantidad(entradas.cantidad), 4, verdePdf);
-        operacion('–', 'Salidas sin devolución', cantidad(salidas.cantidad), 10.5, tinta);
-        operacion('=', 'Diferencia del período', (diferencia > 0 ? '+' : '') + cantidad(diferencia), 19, colorNeto, true);
-
-        const distancia = cantidad(Math.abs(diferencia));
-        const compra = entradas.numeroMovimientos === 1 ? 'la entrada' : 'las entradas';
-        let lectura = 'Las entradas y las salidas sin devolución coinciden.';
-        if (diferencia < 0) lectura = `Las salidas sin devolución superaron ${compra} en ${distancia}.`;
-        if (diferencia > 0) lectura = `Las entradas superaron las salidas sin devolución en ${distancia}.`;
-        if (!entradas.numeroMovimientos) lectura = 'No hay entradas visibles para comparar con estas salidas.';
-        texto(lectura, x + 4, cuerpo + 28, 8, tinta);
-
-        doc.setFillColor(208, 221, 233);
-        doc.rect(corte, cuerpo + 1.5, .3, alto - altoTitulo - 3, 'F');
-        const fila = (py, etiqueta, conteo, cant, monto, color, bold = false) => {
-            texto(etiqueta, corte + 5, cuerpo + py, 8, color, 'left', bold);
-            texto(conteo, corte + 67, cuerpo + py, 8, color, 'right', bold);
-            texto(cant, fin - 42, cuerpo + py, 8, color, 'right', bold);
-            texto(monto, fin - 4, cuerpo + py, 8, color, 'right', bold);
-        };
-        fila(3.5, 'Detalle de salidas', 'Mov.', `Cantidad (${referencia.unidad})`, 'Importe', tenue, true);
-        const desglose = (py, etiqueta, grupo, total = false) => {
-            const [cant, monto] = totalesResumen(grupo, formatoSoles);
-            fila(py, etiqueta, formatoMovimientos.format(grupo.numeroMovimientos), cant, monto, tinta, total);
-        };
-        desglose(9, 'Sin devolución', salidas);
-        desglose(14.5, 'Devoluciones (no se restan)', devoluciones);
-        doc.rect(corte + 5, cuerpo + 17.5, fin - corte - 9, .25, 'F');
-        desglose(21, 'Total registrado', registradas, true);
-        const importe = formatoSoles.format(entradas.monto / 10000);
-        if (entradas.numeroMovimientos) texto(`Importe de ${compra}   ${importe}`, corte + 5, cuerpo + 28, 7.5, tenue);
-        if (sinHora) texto(`${sinHora} de ${registradas.numeroMovimientos} salidas sin hora`, fin - 4, cuerpo + 28, 7.5, tenue, 'right');
+        doc.rect(x, py, ancho, 9, 'F');
+        const neto = (diferencia > 0 ? '+' : '') + cantidad(diferencia);
+        texto('=', x + 5, py + 4.5, 11, colorNeto, 'center', true);
+        texto('Diferencia del período', x + 10, py + 4.5, 9, colorNeto, 'left', true);
+        texto(`${cantidad(entradas.cantidad)} – ${cantidad(salidas.cantidad)}`, colMov, py + 4.5, 8.5, tinta, 'center');
+        texto(`${neto} ${referencia.unidad}`, colImporte, py + 4.5, 11, colorNeto, 'right', true);
     };
 
     const exportResumenPdf = async (grupos, secciones, contexto) => {
@@ -794,9 +798,9 @@
                     detalle.push(filaSubtotalPdf([subtotal], grupo));
                 };
                 if (contexto.entreEntradas) {
-                    for (const { mov, cierre, siguiente } of contexto.entreEntradas) {
+                    for (const { mov, cierre } of contexto.entreEntradas) {
                         if (mov) agregarMovimiento(mov);
-                        else detalle.push(bloquePeriodoPdf(doc, width, cierre, siguiente));
+                        else detalle.push(bloquePeriodoPdf(doc, width, cierre));
                     }
                 } else {
                     for (const grupo of grupos) {
@@ -810,7 +814,7 @@
                 if (contexto.entreEntradas) {
                     doc.setFont('helvetica', 'normal');
                     doc.setFontSize(8);
-                    doc.text('La diferencia usa los movimientos visibles y excluye las devoluciones. Las filas sin hora se ubican por VDC cuando es posible. Su posición es orientativa.', left, 41);
+                    doc.text('Cada salida seleccionada se resta una sola vez de la entrada. La posición de las filas sin hora es orientativa y se basa en el VDC cuando existe.', left, 41);
                 }
                 // El espacio forma parte de la entrada para que no quede suelto al cambiar de página.
                 const espacioEntrada = 6;
@@ -896,13 +900,24 @@
         const anchos = {
             'Fecha de emisión': 24, Producto: 36, Clasificación: 36, 'Und.': 10, 'Mov.': 12,
             Grifo: 32, Dueño: 38, Observación: 60, 'Importe (S/)': 22,
-            'Período': 29, Desde: 26, 'Hasta (excl.)': 26, 'Salidas sin devolución': 26,
-            'Salidas registradas': 24, 'Diferencia': 18, 'Cantidad neta': 18
+            'Período': 29, Factura: 21, Desde: 26, 'Hasta (excl.)': 26,
+            'Total de salidas': 21, 'Diferencia': 18, 'Cantidad neta': 18
         };
-        const agregarHoja = (nombre, columnas, filas, filtrar = false, nota = '') => {
+        const agregarHoja = (nombre, columnas, filas, filtrar = false, nota = '', colores = null) => {
             const encabezado = [[`Combustible por fecha de emisión · ${nombre}`], [filtros], [alcance], nota ? [nota] : []];
             const hoja = utils.aoa_to_sheet([...encabezado, columnas, ...filas]);
             hoja['!cols'] = columnas.map((columna) => ({ wch: anchos[columna] || Math.max(16, columna.length + 4) }));
+            if (colores) {
+                columnas.forEach((nombre, c) => {
+                    const color = colores.get(nombre);
+                    if (!color) return;
+                    hoja[utils.encode_cell({ r: encabezado.length, c })].z = `General;General;General;${color}@`;
+                    for (let i = 1; i <= filas.length; i++) {
+                        const celda = hoja[utils.encode_cell({ r: encabezado.length + i, c })];
+                        celda.z = color + (celda.z || '#,##0');
+                    }
+                });
+            }
             if (filtrar) {
                 hoja['!autofilter'] = { ref: utils.encode_range({
                     s: { r: encabezado.length, c: 0 },
@@ -950,31 +965,43 @@
             mov.observacion, ...valoresExcel(mov), ...(entreEntradas ? [periodo, cantidadExcel(neto, true)] : [])
         ]);
         agregarHoja('Detalle', columnasDetalle, detalle, true, entreEntradas
-            ? 'Cantidad neta por movimiento. Las entradas suman, las salidas restan y las devoluciones valen cero. Las filas sin hora se ordenan por VDC cuando es posible.'
+            ? 'Cantidad neta por movimiento. Las entradas suman y todas las salidas seleccionadas restan. Las filas sin hora se ordenan por VDC cuando es posible.'
             : '');
 
         if (entreEntradas) {
+            const cierres = filas.filter((fila) => fila.cierre);
+            const clases = [...new Set(cierres.flatMap(({ cierre }) => [...cierre.porClase.keys()]))]
+                .sort((a, b) => a.localeCompare(b, 'es-PE'));
+            const etiquetas = clases.map(etiquetaSalida);
+            const colores = new Map();
+            for (const [clase, color] of [['CORRECTO', '[Color10]'], ['DEVOLUCIÓN', '[Red]'], ['NO HAY SIGUIENTE CORRELATIVO', '[Color53]']]) {
+                const etiqueta = etiquetaSalida(clase);
+                colores.set(etiqueta, color);
+                colores.set(`N.º ${etiqueta}`, color);
+                colores.set(`${etiqueta} (S/)`, color);
+            }
             const columnas = [
-                'Período', 'Desde', 'Hasta (excl.)', 'Und.', 'Entrada', 'Salidas sin devolución', 'Diferencia',
-                'Devoluciones', 'Salidas registradas', 'Producto', 'Grifo', 'N.º entradas', 'N.º salidas sin devolución',
-                'N.º devoluciones', 'N.º salidas registradas', 'Salidas sin hora', 'Entrada (S/)', 'Salidas sin devolución (S/)',
-                'Devoluciones (S/)', 'Salidas registradas (S/)'
+                'Período', 'Factura', 'Desde', 'Und.', 'Entrada', 'Total de salidas', 'Diferencia',
+                ...etiquetas, 'Hasta (excl.)', 'Producto', 'Grifo', 'N.º entradas',
+                ...etiquetas.map((nombre) => `N.º ${nombre}`), 'N.º total de salidas', 'Salidas sin hora',
+                'Entrada (S/)', ...etiquetas.map((nombre) => `${nombre} (S/)`), 'Total de salidas (S/)'
             ];
-            const periodos = filas.filter((fila) => fila.cierre).map(({ cierre, siguiente }) => {
-                const { nombre, inicio, entradas, salidas, devoluciones, registradas, referencia, diferencia, sinHora } = cierre;
+            const periodos = cierres.map(({ cierre, siguiente }) => {
+                const { nombre, inicio, entradas, salidas, porClase, referencia, diferencia, sinHora } = cierre;
+                const desglose = clases.map((clase) => porClase.get(clase));
                 const hasta = siguiente ? fechaExcel(siguiente.fechaEmision, siguiente.emision) : 'Fin del reporte';
                 return [
-                    nombre, inicio ? fechaExcel(inicio.fechaEmision, inicio.emision) : null,
-                    referencia.fechaEmision ? hasta : null, referencia.unidad,
+                    nombre, inicio?.factura || null, inicio ? fechaExcel(inicio.fechaEmision, inicio.emision) : null, referencia.unidad,
                     cantidadExcel(entradas.cantidad), cantidadExcel(salidas.cantidad), cantidadExcel(diferencia, true),
-                    cantidadExcel(devoluciones.cantidad), cantidadExcel(registradas.cantidad), referencia.producto, referencia.grifo,
-                    entradas.numeroMovimientos, salidas.numeroMovimientos, devoluciones.numeroMovimientos,
-                    registradas.numeroMovimientos, sinHora, importeExcel(entradas.monto), importeExcel(salidas.monto),
-                    importeExcel(devoluciones.monto), importeExcel(registradas.monto)
+                    ...desglose.map((grupo) => cantidadExcel(grupo?.cantidad ?? 0)),
+                    referencia.fechaEmision ? hasta : null, referencia.producto, referencia.grifo,
+                    entradas.numeroMovimientos, ...desglose.map((grupo) => grupo?.numeroMovimientos ?? 0),
+                    salidas.numeroMovimientos, sinHora, importeExcel(entradas.monto),
+                    ...desglose.map((grupo) => importeExcel(grupo?.monto ?? 0)), importeExcel(salidas.monto)
                 ];
             });
             agregarHoja('Por período', columnas, periodos, true,
-                'Diferencia = entrada − salidas sin devolución. El total de salidas registradas incluye las devoluciones. Cada período termina antes de la siguiente entrada.');
+                'Diferencia = entrada − total de salidas. El total incluye todas las clasificaciones seleccionadas. Cada período termina antes de la siguiente entrada.', colores);
         }
 
         if (porDuenos) {
@@ -1081,7 +1108,7 @@
         open.addEventListener('click', () => {
             porClasificacion = Boolean(showClassification?.checked);
             panelDuenos.hidden = !showOwners?.checked;
-            movimientos = movimientosResumen(porClasificacion, !panelDuenos.hidden);
+            movimientos = movimientosResumen(!panelDuenos.hidden);
             filtroClasificacion.hidden = !porClasificacion;
             dialog.classList.toggle('comb-resumen-dialog--clasificacion', porClasificacion);
             columnasClasificacion.forEach((columna) => { columna.hidden = !porClasificacion; });
