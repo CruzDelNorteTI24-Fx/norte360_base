@@ -260,7 +260,7 @@
         .map((row) => {
             const { tipo, fechaEmision, productoId, cantidad, monto } = row.dataset;
             const cells = row.children;
-            const categoria = porClasificacion ? row.querySelector('[data-comb-classification-column]') : null;
+            const categoria = clean(row.querySelector('[data-comb-classification-column]')?.textContent) || 'Sin clasificación';
             const dueno = porDuenos ? clean(row.querySelector('[data-comb-owner-column]')?.textContent) : '';
             return {
                 id: Number(cells[0].textContent),
@@ -269,7 +269,8 @@
                 emision: getCellExportText(cells[12]),
                 productoId,
                 producto: clean(cells[5].textContent),
-                clasificacion: porClasificacion ? clean(categoria?.textContent) || 'Sin clasificación' : '',
+                clasificacion: porClasificacion ? categoria : '',
+                esDevolucion: categoria === 'DEVOLUCIÓN',
                 unidad: clean(cells[6].textContent),
                 nota: getCellExportText(cells[3]),
                 grifoId: row.dataset.grifoId,
@@ -556,17 +557,20 @@
         return orden.concat(sinReferencia.sort((a, b) => a.id - b.id));
     };
 
-    const recorrerDetalleEntreEntradas = (grupos, agregarMovimiento, agregarPeriodo) => {
+    const prepararDetalleEntreEntradas = (grupos) => {
         const dias = new Map();
         for (const grupo of grupos) {
             if (!dias.has(grupo.fechaEmision)) dias.set(grupo.fechaEmision, []);
             dias.get(grupo.fechaEmision).push(...grupo.movimientos);
         }
 
-        // Cada entrada cierra solo el período de su producto, unidad y grifo, aunque haya cambiado el día.
+        // Ambos formatos usan la misma secuencia de movimientos y cierres, con cantidades en milésimas.
+        const filas = [];
+        const vacio = () => ({ numeroMovimientos: 0, cantidad: 0, monto: 0 });
         const abiertos = new Map();
+        const cerrar = (periodo, siguiente = null) => filas.push({ cierre: periodo, siguiente });
         const cerrarPendientes = () => {
-            for (const periodo of abiertos.values()) agregarPeriodo(periodo);
+            for (const periodo of abiertos.values()) cerrar(periodo);
             abiertos.clear();
         };
         for (const [fecha, movimientos] of dias) {
@@ -574,18 +578,33 @@
             if (!fecha) cerrarPendientes();
             for (const mov of ordenarDiaPorHoraVdc(movimientos)) {
                 const clave = JSON.stringify([mov.productoId, mov.unidad, mov.grifoId || mov.grifo]);
-                const periodo = abiertos.get(clave);
-                if (mov.tipo === 'ENTRADA' && fecha) {
-                    if (periodo) agregarPeriodo(periodo, mov);
-                    abiertos.set(clave, { entrada: mov, salidas: [] });
-                } else if (mov.tipo === 'SALIDA') {
-                    if (periodo) periodo.salidas.push(mov);
-                    else abiertos.set(clave, { entrada: null, salidas: [mov] });
+                const entrada = mov.tipo === 'ENTRADA';
+                let periodo = abiertos.get(clave);
+                if (!periodo || (entrada && fecha)) {
+                    if (periodo) cerrar(periodo, mov);
+                    periodo = {
+                        referencia: mov,
+                        nombre: !fecha ? 'Sin emisión' : entrada ? `Entrada #${mov.id}` : 'Sin entrada previa visible',
+                        inicio: entrada && fecha ? mov : null,
+                        entradas: vacio(), salidas: vacio(), devoluciones: vacio(), registradas: vacio(),
+                        diferencia: 0, sinHora: 0
+                    };
+                    abiertos.set(clave, periodo);
                 }
-                agregarMovimiento(mov);
+                if (entrada) {
+                    acumularTotales(periodo.entradas, mov);
+                } else {
+                    acumularTotales(periodo.registradas, mov);
+                    acumularTotales(mov.esDevolucion ? periodo.devoluciones : periodo.salidas, mov);
+                    if (fecha && !horaEmision(mov)) periodo.sinHora++;
+                }
+                const neto = entrada ? mov.cantidad : mov.esDevolucion ? 0 : -mov.cantidad;
+                periodo.diferencia += neto;
+                filas.push({ mov, periodo: periodo.nombre, neto });
             }
         }
         cerrarPendientes();
+        return filas;
     };
 
     const filaSubtotalPdf = (lineas, total) => {
@@ -601,33 +620,70 @@
         return [{ content, colSpan: 9, palabras }, ...totalesResumen(total, formatoSoles)];
     };
 
-    const subtotalEntreEntradasPdf = ({ entrada, salidas }, siguiente, porClasificacion) => {
-        const referencia = entrada || salidas[0];
-        const compra = (mov) => `#${mov.id} (${mov.emision}${horaEmision(mov) ? '' : ' sin hora'})`;
-        const periodo = [{ texto: 'Subtotal de salidas' }];
-        if (!referencia.fechaEmision) {
-            periodo.push({ texto: 'Sin emisión' });
-        } else {
-            periodo.push({ texto: entrada ? `Desde la entrada ${compra(entrada)}` : 'Sin entrada previa visible' });
-            periodo.push({ texto: siguiente ? `Hasta antes de la entrada ${compra(siguiente)}` : 'Hasta el fin del reporte' });
-        }
-        periodo.push({ texto: textoMovimientos(salidas.length) });
-        const sinHora = salidas.filter((mov) => mov.fechaEmision && !horaEmision(mov)).length;
-        if (sinHora) periodo.push({ texto: `${sinHora} sin hora` });
+    const fechaLimite = (mov) => mov.emision + (horaEmision(mov) ? '' : ' sin hora');
 
-        // Un único producto y unidad por período. El total sigue al desglose cuando hay varias clases.
-        const clases = sumarPorProductoTipo(salidas, porClasificacion);
-        const total = clases.pop() || { cantidad: 0, monto: 0 };
-        const datos = [{ texto: `${referencia.producto} ${referencia.unidad}` }, { texto: referencia.grifo }];
-        const etiqueta = (texto) => ({ texto, color: coloresEtiquetasPdf.get(texto) });
-        if (total.clasificacion) datos.push(etiqueta(total.clasificacion));
-        for (const clase of clases) {
-            const [cantidad, monto] = totalesResumen(clase, formatoSoles);
-            datos.push(etiqueta(clase.clasificacion), {
-                texto: `${textoMovimientos(clase.numeroMovimientos)} / ${cantidad} ${clase.unidad} / ${monto}`
-            });
-        }
-        return filaSubtotalPdf([periodo, datos], total);
+    // Una sola fila indivisible mantiene juntos el desglose y la diferencia, incluso al cambiar de página.
+    const bloquePeriodoPdf = (doc, ancho, periodo, siguiente) => {
+        const { inicio, nombre, referencia } = periodo;
+        const desde = inicio ? `${nombre}   ·   ${fechaLimite(inicio)}` : nombre;
+        const hasta = siguiente ? `Hasta antes de #${siguiente.id}   ·   ${fechaLimite(siguiente)}` : 'Fin del reporte';
+        const titulo = referencia.fechaEmision ? `${desde}     |     ${hasta}` : desde;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        const producto = doc.splitTextToSize(`${referencia.producto}   ·   ${referencia.grifo}`, ancho * .44 - 6);
+        const altoTitulo = 4 + producto.length * 3.4;
+        return [{
+            content: '', colSpan: 11, periodo, titulo, producto, altoTitulo,
+            styles: { minCellHeight: altoTitulo + 25, cellPadding: 0 }
+        }];
+    };
+
+    const dibujarPeriodoPdf = (doc, cell) => {
+        const { periodo, titulo, producto, altoTitulo } = cell.raw;
+        const { entradas, salidas, devoluciones, registradas, diferencia, referencia, sinHora } = periodo;
+        const { x, y, width: ancho, height: alto } = cell;
+        const cuerpo = y + altoTitulo;
+        const corte = x + ancho * .70;
+        const centro = corte + ancho * .15;
+        const tinta = [18, 42, 64];
+        const tenue = [69, 90, 110];
+        const colorNeto = diferencia < 0 ? rojoPdf : diferencia > 0 ? verdePdf : tinta;
+        const texto = (valor, px, py, size, color, align = 'left', bold = false) => {
+            doc.setFont('helvetica', bold ? 'bold' : 'normal');
+            doc.setFontSize(size);
+            doc.setTextColor(...color);
+            doc.text(valor, px, py, { align, baseline: 'middle' });
+        };
+
+        doc.setFillColor(224, 235, 245);
+        doc.rect(x, y, ancho, altoTitulo, 'F');
+        texto(titulo, x + 3, y + altoTitulo / 2, 8, tinta, 'left', true);
+        producto.forEach((linea, i) => texto(linea, x + ancho - 3, y + 3.7 + i * 3.4, 8, tinta, 'right', true));
+
+        doc.setFillColor(246, 249, 252);
+        doc.rect(x, cuerpo, corte - x, alto - altoTitulo, 'F');
+        const conceptos = [
+            ['Entrada', entradas, verdePdf],
+            ['Salidas sin devolución', salidas, tinta],
+            ['Devoluciones', devoluciones, rojoPdf],
+            ['Total de salidas registradas', registradas, tinta]
+        ];
+        conceptos.forEach(([etiqueta, grupo, color], i) => {
+            const py = cuerpo + 3.2 + i * 6;
+            const [cantidad, monto] = totalesResumen(grupo, formatoSoles);
+            texto(etiqueta, x + 3, py, 8, color, 'left', true);
+            texto(textoMovimientos(grupo.numeroMovimientos), x + 60, py, 8, tenue);
+            texto(`${cantidad} ${referencia.unidad}`, corte - 55, py, 8, tinta, 'right', true);
+            texto(monto, corte - 5, py, 8, tinta, 'right');
+        });
+
+        doc.setFillColor(...(diferencia < 0 ? [255, 242, 239] : [232, 246, 241]));
+        doc.rect(corte, cuerpo, x + ancho - corte, alto - altoTitulo, 'F');
+        const cantidad = (diferencia > 0 ? '+' : '') + formatoCantidad.format(diferencia / 1000);
+        texto('Diferencia del período', centro, cuerpo + 3.5, 8, tinta, 'center', true);
+        texto(`${cantidad} ${referencia.unidad}`, centro, cuerpo + 10, 13, colorNeto, 'center', true);
+        texto('Entradas menos salidas sin devolución', centro, cuerpo + 16.5, 7.5, tinta, 'center');
+        if (sinHora) texto(`${sinHora} de ${registradas.numeroMovimientos} salidas sin hora`, centro, cuerpo + 21, 7.5, tenue, 'center');
     };
 
     const exportResumenPdf = async (grupos, secciones, contexto) => {
@@ -697,7 +753,7 @@
                 const detalle = [];
                 const agregarMovimiento = (mov) => {
                     const fecha = mov.fechaEmision ? mov.emision : fechaResumen(mov.fechaEmision);
-                    const sinHora = contexto.ordenVdc && mov.fechaEmision && !horaEmision(mov);
+                    const sinHora = contexto.entreEntradas && mov.fechaEmision && !horaEmision(mov);
                     detalle.push([
                         sinHora ? { content: `${fecha}\nSin hora`, styles: { textColor: [137, 60, 18] } } : fecha,
                         mov.id, tipoResumen[mov.tipo], mov.producto, mov.unidad, mov.nota,
@@ -718,11 +774,11 @@
                     subtotal.push({ texto: textoMovimientos(grupo.numeroMovimientos) });
                     detalle.push(filaSubtotalPdf([subtotal], grupo));
                 };
-                if (contexto.ordenVdc) {
-                    const haySalidas = grupos.some((grupo) => grupo.tipo === 'SALIDA');
-                    recorrerDetalleEntreEntradas(grupos, agregarMovimiento, (periodo, siguiente) => {
-                        if (haySalidas) detalle.push(subtotalEntreEntradasPdf(periodo, siguiente, contexto.porClasificacion));
-                    });
+                if (contexto.entreEntradas) {
+                    for (const { mov, cierre, siguiente } of contexto.entreEntradas) {
+                        if (mov) agregarMovimiento(mov);
+                        else detalle.push(bloquePeriodoPdf(doc, width, cierre, siguiente));
+                    }
                 } else {
                     for (const grupo of grupos) {
                         grupo.movimientos.slice().sort((a, b) => a.id - b.id).forEach(agregarMovimiento);
@@ -730,16 +786,16 @@
                     }
                 }
                 doc.addPage();
-                titulo(contexto.ordenVdc ? 'Detalle por fecha de emisión, hora y VDC con subtotales de salidas entre entradas'
+                titulo(contexto.entreEntradas ? 'Movimientos y diferencias entre entradas'
                     : 'Detalle de movimientos por fecha de emisión', 36);
-                if (contexto.ordenVdc) {
+                if (contexto.entreEntradas) {
                     doc.setFont('helvetica', 'normal');
                     doc.setFontSize(8);
-                    doc.text('Se suman las salidas entre entradas visibles del mismo producto y grifo. La ubicación de las filas sin hora es orientativa y depende del VDC cuando existe.', left, 41);
+                    doc.text('La diferencia usa los movimientos visibles y excluye las devoluciones. Las filas sin hora se ubican por VDC cuando es posible. Su posición es orientativa.', left, 41);
                 }
                 doc.autoTable({
                     ...layout,
-                    startY: contexto.ordenVdc ? 45 : 41,
+                    startY: contexto.entreEntradas ? 45 : 41,
                     head: [['Fecha de emisión', 'Mov.', 'Tipo', 'Producto', 'Und.', 'Nota', 'Grifo', 'Placa',
                         'Observación', 'Cantidad', 'Importe (S/)']],
                     body: detalle,
@@ -764,6 +820,7 @@
                         };
                     },
                     didDrawCell: ({ cell }) => {
+                        if (cell.raw.periodo) return dibujarPeriodoPdf(doc, cell);
                         const texto = textosDetalle.get(cell.raw);
                         if (texto && cell.text.length) dibujarTextoPdf(doc, cell, texto);
                     }
@@ -802,18 +859,20 @@
         doc.save(`${nombreResumenEmision()}.pdf`);
     };
 
-    const exportResumenExcel = (grupos, secciones, { filtros, alcance, porClasificacion, consolidadoDuenos }) => {
+    const exportResumenExcel = (grupos, secciones, { filtros, alcance, porClasificacion, consolidadoDuenos, entreEntradas }) => {
         const { utils, writeFile } = window.XLSX;
         const libro = utils.book_new();
         const porDuenos = consolidadoDuenos.length > 0;
         const anchos = {
             'Fecha de emisión': 24, Producto: 36, Clasificación: 36, 'Und.': 10, 'Mov.': 12,
-            Grifo: 32, Dueño: 38, Observación: 60, 'Importe (S/)': 22
+            Grifo: 32, Dueño: 38, Observación: 60, 'Importe (S/)': 22,
+            'Período': 29, Desde: 26, 'Hasta (excl.)': 26, 'Salidas sin devolución': 26,
+            'Salidas registradas': 24, 'Diferencia': 18, 'Cantidad neta': 18
         };
-        const agregarHoja = (nombre, columnas, filas, filtrar = false) => {
-            const encabezado = [[`Combustible por fecha de emisión · ${nombre}`], [filtros], [alcance], []];
+        const agregarHoja = (nombre, columnas, filas, filtrar = false, nota = '') => {
+            const encabezado = [[`Combustible por fecha de emisión · ${nombre}`], [filtros], [alcance], nota ? [nota] : []];
             const hoja = utils.aoa_to_sheet([...encabezado, columnas, ...filas]);
-            hoja['!cols'] = columnas.map((columna) => ({ wch: anchos[columna] || 16 }));
+            hoja['!cols'] = columnas.map((columna) => ({ wch: anchos[columna] || Math.max(16, columna.length + 4) }));
             if (filtrar) {
                 hoja['!autofilter'] = { ref: utils.encode_range({
                     s: { r: encabezado.length, c: 0 },
@@ -826,11 +885,15 @@
             if (!iso) return 'Sin emisión';
             if (iso < '1900-03-01') return emision || fechaResumen(iso);
             const hora = emision?.split(' ')[1];
-            return { t: 'd', v: new Date(`${iso}T${hora || '00:00'}`), z: hora ? 'dd/mm/yyyy hh:mm' : 'dd/mm/yyyy' };
+            const formato = entreEntradas && emision && !hora ? 'dd/mm/yyyy" Sin hora"' : 'dd/mm/yyyy';
+            return { t: 'd', v: new Date(`${iso}T${hora || '00:00'}`), z: hora ? 'dd/mm/yyyy hh:mm' : formato };
         };
+        const cantidadExcel = (cantidad, conSigno = false) => ({
+            t: 'n', v: cantidad / 1000, z: conSigno ? '"+ "#,##0.000;[Red]"- "#,##0.000;0.000' : '#,##0.000'
+        });
+        const importeExcel = (monto, formato = '"S/ "#,##0.00') => ({ t: 'n', v: monto / 10000, z: formato });
         const valoresExcel = (grupo, formato = '"S/ "#,##0.0000') => [
-            { t: 'n', v: grupo.cantidad / 1000, z: '#,##0.000' },
-            { t: 'n', v: grupo.monto / 10000, z: formato }
+            cantidadExcel(grupo.cantidad), importeExcel(grupo.monto, formato)
         ];
 
         const resumen = filasResumenMensual(secciones).map(({ texto, clase, grupo }) => {
@@ -846,14 +909,43 @@
         // Una fila por movimiento para poder filtrar y sumar sin duplicar subtotales.
         const columnasDetalle = [
             'Fecha de emisión', 'Mov.', 'Tipo', 'Producto', ...(porClasificacion ? ['Clasificación'] : []),
-            'Und.', 'Nota', 'Grifo', 'Placa', ...(porDuenos ? ['Dueño'] : []), 'Observación', 'Cantidad', 'Importe (S/)'
+            'Und.', 'Nota', 'Grifo', 'Placa', ...(porDuenos ? ['Dueño'] : []), 'Observación', 'Cantidad', 'Importe (S/)',
+            ...(entreEntradas ? ['Período', 'Cantidad neta'] : [])
         ];
-        const detalle = grupos.flatMap((grupo) => grupo.movimientos.slice().sort((a, b) => a.id - b.id).map((mov) => [
+        const filas = entreEntradas || grupos.flatMap((grupo) =>
+            grupo.movimientos.slice().sort((a, b) => a.id - b.id).map((mov) => ({ mov })));
+        const detalle = filas.filter((fila) => fila.mov).map(({ mov, periodo, neto }) => [
             fechaExcel(mov.fechaEmision, mov.emision), mov.id, tipoResumen[mov.tipo], ...etiquetasResumen(mov, porClasificacion),
             mov.nota, mov.grifo, mov.placa, ...(porDuenos ? [mov.dueno || 'Sin dueño'] : []),
-            mov.observacion, ...valoresExcel(mov)
-        ]));
-        agregarHoja('Detalle', columnasDetalle, detalle, true);
+            mov.observacion, ...valoresExcel(mov), ...(entreEntradas ? [periodo, cantidadExcel(neto, true)] : [])
+        ]);
+        agregarHoja('Detalle', columnasDetalle, detalle, true, entreEntradas
+            ? 'Cantidad neta por movimiento. Las entradas suman, las salidas restan y las devoluciones valen cero. Las filas sin hora se ordenan por VDC cuando es posible.'
+            : '');
+
+        if (entreEntradas) {
+            const columnas = [
+                'Período', 'Desde', 'Hasta (excl.)', 'Und.', 'Entrada', 'Salidas sin devolución', 'Diferencia',
+                'Devoluciones', 'Salidas registradas', 'Producto', 'Grifo', 'N.º entradas', 'N.º salidas sin devolución',
+                'N.º devoluciones', 'N.º salidas registradas', 'Salidas sin hora', 'Entrada (S/)', 'Salidas sin devolución (S/)',
+                'Devoluciones (S/)', 'Salidas registradas (S/)'
+            ];
+            const periodos = filas.filter((fila) => fila.cierre).map(({ cierre, siguiente }) => {
+                const { nombre, inicio, entradas, salidas, devoluciones, registradas, referencia, diferencia, sinHora } = cierre;
+                const hasta = siguiente ? fechaExcel(siguiente.fechaEmision, siguiente.emision) : 'Fin del reporte';
+                return [
+                    nombre, inicio ? fechaExcel(inicio.fechaEmision, inicio.emision) : null,
+                    referencia.fechaEmision ? hasta : null, referencia.unidad,
+                    cantidadExcel(entradas.cantidad), cantidadExcel(salidas.cantidad), cantidadExcel(diferencia, true),
+                    cantidadExcel(devoluciones.cantidad), cantidadExcel(registradas.cantidad), referencia.producto, referencia.grifo,
+                    entradas.numeroMovimientos, salidas.numeroMovimientos, devoluciones.numeroMovimientos,
+                    registradas.numeroMovimientos, sinHora, importeExcel(entradas.monto), importeExcel(salidas.monto),
+                    importeExcel(devoluciones.monto), importeExcel(registradas.monto)
+                ];
+            });
+            agregarHoja('Por período', columnas, periodos, true,
+                'Diferencia = entrada − salidas sin devolución. El total de salidas registradas incluye las devoluciones. Cada período termina antes de la siguiente entrada.');
+        }
 
         if (porDuenos) {
             const duenos = consolidadoDuenos.map(({ etiquetas, grupo }) => [
@@ -876,6 +968,8 @@
         const pdf = dialog.querySelector('[data-comb-resumen-pdf]');
         const excel = dialog.querySelector('[data-comb-resumen-excel]');
         const ordenVdc = dialog.querySelector('[data-comb-resumen-orden-vdc]');
+        const notaVdc = dialog.querySelector('[data-comb-resumen-nota-vdc]');
+        ordenVdc.addEventListener('change', () => { notaVdc.hidden = !ordenVdc.checked; });
         const status = dialog.querySelector('[data-comb-resumen-status]');
         const error = dialog.querySelector('[data-comb-resumen-error]');
         const paneles = Array.from(dialog.querySelectorAll('[data-comb-resumen-panel]'));
@@ -1022,7 +1116,8 @@
             try {
                 const generar = esExcel ? exportResumenExcel : exportResumenPdf;
                 await generar(grupos, secciones, {
-                        filtros, alcance, porClasificacion, consolidadoDuenos, ordenVdc: !esExcel && ordenVdc.checked
+                    filtros, alcance, porClasificacion, consolidadoDuenos,
+                    entreEntradas: ordenVdc.checked ? prepararDetalleEntreEntradas(grupos) : null
                 });
             } catch (exception) {
                 console.error(exception);
