@@ -272,6 +272,7 @@
                 clasificacion: porClasificacion ? clean(categoria?.textContent) || 'Sin clasificación' : '',
                 unidad: clean(cells[6].textContent),
                 nota: getCellExportText(cells[3]),
+                grifoId: row.dataset.grifoId,
                 grifo: clean(cells[4].textContent),
                 placa: clean(cells[7].textContent),
                 dueno: dueno === '—' || dueno === '-' ? '' : dueno,
@@ -471,6 +472,10 @@
         doc.setFont(estilos.font, estilos.fontStyle);
         const espacio = doc.getTextWidth(' ');
         for (const palabra of palabras) {
+            if (palabra === null) {
+                nuevaLinea();
+                continue;
+            }
             const partes = palabra.map(({ texto, color }) => {
                 doc.setFont(estilos.font, color ? 'bold' : estilos.fontStyle);
                 return { texto, color, ancho: doc.getTextWidth(texto) };
@@ -549,6 +554,80 @@
         while (siguiente < conHora.length) orden.push(conHora[siguiente++].mov);
         const sinReferencia = filas.filter((fila) => !fila.hora && !fila.vdc).map((fila) => fila.mov);
         return orden.concat(sinReferencia.sort((a, b) => a.id - b.id));
+    };
+
+    const recorrerDetalleEntreEntradas = (grupos, agregarMovimiento, agregarPeriodo) => {
+        const dias = new Map();
+        for (const grupo of grupos) {
+            if (!dias.has(grupo.fechaEmision)) dias.set(grupo.fechaEmision, []);
+            dias.get(grupo.fechaEmision).push(...grupo.movimientos);
+        }
+
+        // Cada entrada cierra solo el período de su producto, unidad y grifo, aunque haya cambiado el día.
+        const abiertos = new Map();
+        const cerrarPendientes = () => {
+            for (const periodo of abiertos.values()) agregarPeriodo(periodo);
+            abiertos.clear();
+        };
+        for (const [fecha, movimientos] of dias) {
+            // Sin emisión va al final y no puede prolongar ni abrir un período fechado.
+            if (!fecha) cerrarPendientes();
+            for (const mov of ordenarDiaPorHoraVdc(movimientos)) {
+                const clave = JSON.stringify([mov.productoId, mov.unidad, mov.grifoId || mov.grifo]);
+                const periodo = abiertos.get(clave);
+                if (mov.tipo === 'ENTRADA' && fecha) {
+                    if (periodo) agregarPeriodo(periodo, mov);
+                    abiertos.set(clave, { entrada: mov, salidas: [] });
+                } else if (mov.tipo === 'SALIDA') {
+                    if (periodo) periodo.salidas.push(mov);
+                    else abiertos.set(clave, { entrada: null, salidas: [mov] });
+                }
+                agregarMovimiento(mov);
+            }
+        }
+        cerrarPendientes();
+    };
+
+    const filaSubtotalPdf = (lineas, total) => {
+        const palabras = [];
+        for (const linea of lineas) {
+            if (palabras.length) palabras.push(null);
+            linea.forEach(({ texto, color }, index) => {
+                if (index) palabras.push([{ texto: '·' }]);
+                for (const palabra of texto.split(' ')) palabras.push([{ texto: palabra, color }]);
+            });
+        }
+        const content = lineas.map((linea) => linea.map(({ texto }) => texto).join(' · ')).join('\n');
+        return [{ content, colSpan: 9, palabras }, ...totalesResumen(total, formatoSoles)];
+    };
+
+    const subtotalEntreEntradasPdf = ({ entrada, salidas }, siguiente, porClasificacion) => {
+        const referencia = entrada || salidas[0];
+        const compra = (mov) => `#${mov.id} (${mov.emision}${horaEmision(mov) ? '' : ' sin hora'})`;
+        const periodo = [{ texto: 'Subtotal de salidas' }];
+        if (!referencia.fechaEmision) {
+            periodo.push({ texto: 'Sin emisión' });
+        } else {
+            periodo.push({ texto: entrada ? `Desde la entrada ${compra(entrada)}` : 'Sin entrada previa visible' });
+            periodo.push({ texto: siguiente ? `Hasta antes de la entrada ${compra(siguiente)}` : 'Hasta el fin del reporte' });
+        }
+        periodo.push({ texto: textoMovimientos(salidas.length) });
+        const sinHora = salidas.filter((mov) => mov.fechaEmision && !horaEmision(mov)).length;
+        if (sinHora) periodo.push({ texto: `${sinHora} sin hora` });
+
+        // Un único producto y unidad por período. El total sigue al desglose cuando hay varias clases.
+        const clases = sumarPorProductoTipo(salidas, porClasificacion);
+        const total = clases.pop() || { cantidad: 0, monto: 0 };
+        const datos = [{ texto: `${referencia.producto} ${referencia.unidad}` }, { texto: referencia.grifo }];
+        const etiqueta = (texto) => ({ texto, color: coloresEtiquetasPdf.get(texto) });
+        if (total.clasificacion) datos.push(etiqueta(total.clasificacion));
+        for (const clase of clases) {
+            const [cantidad, monto] = totalesResumen(clase, formatoSoles);
+            datos.push(etiqueta(clase.clasificacion), {
+                texto: `${textoMovimientos(clase.numeroMovimientos)} / ${cantidad} ${clase.unidad} / ${monto}`
+            });
+        }
+        return filaSubtotalPdf([periodo, datos], total);
     };
 
     const exportResumenPdf = async (grupos, secciones, contexto) => {
@@ -637,28 +716,13 @@
                         subtotal.push({ texto: grupo.clasificacion, color: coloresEtiquetasPdf.get(grupo.clasificacion) });
                     }
                     subtotal.push({ texto: textoMovimientos(grupo.numeroMovimientos) });
-                    detalle.push([
-                        {
-                            content: subtotal.map(({ texto }) => texto).join(' · '),
-                            colSpan: 9,
-                            palabras: subtotal.flatMap(({ texto, color }, index) => [
-                                ...(index ? [[{ texto: '·' }]] : []),
-                                ...texto.split(' ').map((palabra) => [{ texto: palabra, color }])
-                            ])
-                        },
-                        ...totalesResumen(grupo, formatoSoles)
-                    ]);
+                    detalle.push(filaSubtotalPdf([subtotal], grupo));
                 };
                 if (contexto.ordenVdc) {
-                    const dias = new Map();
-                    for (const grupo of grupos) {
-                        if (!dias.has(grupo.fechaEmision)) dias.set(grupo.fechaEmision, []);
-                        dias.get(grupo.fechaEmision).push(grupo);
-                    }
-                    for (const gruposDia of dias.values()) {
-                        ordenarDiaPorHoraVdc(gruposDia.flatMap((grupo) => grupo.movimientos)).forEach(agregarMovimiento);
-                        gruposDia.forEach(agregarSubtotal);
-                    }
+                    const haySalidas = grupos.some((grupo) => grupo.tipo === 'SALIDA');
+                    recorrerDetalleEntreEntradas(grupos, agregarMovimiento, (periodo, siguiente) => {
+                        if (haySalidas) detalle.push(subtotalEntreEntradasPdf(periodo, siguiente, contexto.porClasificacion));
+                    });
                 } else {
                     for (const grupo of grupos) {
                         grupo.movimientos.slice().sort((a, b) => a.id - b.id).forEach(agregarMovimiento);
@@ -666,12 +730,12 @@
                     }
                 }
                 doc.addPage();
-                titulo(contexto.ordenVdc ? 'Detalle de movimientos por fecha de emisión, hora y VDC'
+                titulo(contexto.ordenVdc ? 'Detalle por fecha de emisión, hora y VDC con subtotales de salidas entre entradas'
                     : 'Detalle de movimientos por fecha de emisión', 36);
                 if (contexto.ordenVdc) {
                     doc.setFont('helvetica', 'normal');
                     doc.setFontSize(8);
-                    doc.text('Las filas con “Sin hora” se ubican por VDC cuando es posible. Su posición no confirma si ocurrieron antes o después de una compra.', left, 41);
+                    doc.text('Se suman las salidas entre entradas visibles del mismo producto y grifo. La ubicación de las filas sin hora es orientativa y depende del VDC cuando existe.', left, 41);
                 }
                 doc.autoTable({
                     ...layout,
