@@ -625,16 +625,16 @@
     // Una sola fila indivisible mantiene juntos el desglose y la diferencia, incluso al cambiar de página.
     const bloquePeriodoPdf = (doc, ancho, periodo, siguiente) => {
         const { inicio, nombre, referencia } = periodo;
-        const desde = inicio ? `${nombre}   ·   ${fechaLimite(inicio)}` : nombre;
-        const hasta = siguiente ? `Hasta antes de #${siguiente.id}   ·   ${fechaLimite(siguiente)}` : 'Fin del reporte';
-        const titulo = referencia.fechaEmision ? `${desde}     |     ${hasta}` : desde;
+        const desde = inicio ? `Cierre de la entrada #${inicio.id}   ·   ${fechaLimite(inicio)}` : nombre;
+        const hasta = siguiente ? `Antes de #${siguiente.id}   ·   ${fechaLimite(siguiente)}` : 'Fin del reporte';
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(8);
+        const titulo = doc.splitTextToSize(referencia.fechaEmision ? `${desde}     |     ${hasta}` : desde, ancho * .56 - 6);
         const producto = doc.splitTextToSize(`${referencia.producto}   ·   ${referencia.grifo}`, ancho * .44 - 6);
-        const altoTitulo = 4 + producto.length * 3.4;
+        const altoTitulo = 4 + Math.max(titulo.length, producto.length) * 3.4;
         return [{
             content: '', colSpan: 11, periodo, titulo, producto, altoTitulo,
-            styles: { minCellHeight: altoTitulo + 25, cellPadding: 0 }
+            styles: { minCellHeight: altoTitulo + 32, cellPadding: 0 }
         }];
     };
 
@@ -643,8 +643,8 @@
         const { entradas, salidas, devoluciones, registradas, diferencia, referencia, sinHora } = periodo;
         const { x, y, width: ancho, height: alto } = cell;
         const cuerpo = y + altoTitulo;
-        const corte = x + ancho * .70;
-        const centro = corte + ancho * .15;
+        const corte = x + ancho * .45;
+        const fin = x + ancho;
         const tinta = [18, 42, 64];
         const tenue = [69, 90, 110];
         const colorNeto = diferencia < 0 ? rojoPdf : diferencia > 0 ? verdePdf : tinta;
@@ -654,36 +654,55 @@
             doc.setTextColor(...color);
             doc.text(valor, px, py, { align, baseline: 'middle' });
         };
+        const cantidad = (valor) => `${formatoCantidad.format(valor / 1000)} ${referencia.unidad}`;
 
         doc.setFillColor(224, 235, 245);
         doc.rect(x, y, ancho, altoTitulo, 'F');
-        texto(titulo, x + 3, y + altoTitulo / 2, 8, tinta, 'left', true);
-        producto.forEach((linea, i) => texto(linea, x + ancho - 3, y + 3.7 + i * 3.4, 8, tinta, 'right', true));
+        titulo.forEach((linea, i) => texto(linea, x + 3, y + 3.7 + i * 3.4, 8, tinta, 'left', true));
+        producto.forEach((linea, i) => texto(linea, fin - 3, y + 3.7 + i * 3.4, 8, tinta, 'right', true));
 
+        // La resta usa solo cantidades. Los importes y el total registrado se leen en el desglose.
         doc.setFillColor(246, 249, 252);
-        doc.rect(x, cuerpo, corte - x, alto - altoTitulo, 'F');
-        const conceptos = [
-            ['Entrada', entradas, verdePdf],
-            ['Salidas sin devolución', salidas, tinta],
-            ['Devoluciones', devoluciones, rojoPdf],
-            ['Total de salidas registradas', registradas, tinta]
-        ];
-        conceptos.forEach(([etiqueta, grupo, color], i) => {
-            const py = cuerpo + 3.2 + i * 6;
-            const [cantidad, monto] = totalesResumen(grupo, formatoSoles);
-            texto(etiqueta, x + 3, py, 8, color, 'left', true);
-            texto(textoMovimientos(grupo.numeroMovimientos), x + 60, py, 8, tenue);
-            texto(`${cantidad} ${referencia.unidad}`, corte - 55, py, 8, tinta, 'right', true);
-            texto(monto, corte - 5, py, 8, tinta, 'right');
-        });
+        doc.rect(x, cuerpo, ancho, alto - altoTitulo, 'F');
+        doc.setFillColor(...(diferencia < 0 ? [255, 240, 237] : [228, 245, 237]));
+        doc.rect(x, cuerpo + 14, corte - x, 10, 'F');
+        const operacion = (signo, concepto, valor, py, color, resultado = false) => {
+            texto(signo, x + 5, cuerpo + py, 11, color, 'center', true);
+            texto(concepto, x + 10, cuerpo + py, resultado ? 9 : 8.5, color, 'left', true);
+            texto(valor, corte - 4, cuerpo + py, resultado ? 12 : 9, color, 'right', true);
+        };
+        operacion('+', entradas.numeroMovimientos > 1 ? 'Entradas' : 'Entrada', cantidad(entradas.cantidad), 4, verdePdf);
+        operacion('–', 'Salidas sin devolución', cantidad(salidas.cantidad), 10.5, tinta);
+        operacion('=', 'Diferencia del período', (diferencia > 0 ? '+' : '') + cantidad(diferencia), 19, colorNeto, true);
 
-        doc.setFillColor(...(diferencia < 0 ? [255, 242, 239] : [232, 246, 241]));
-        doc.rect(corte, cuerpo, x + ancho - corte, alto - altoTitulo, 'F');
-        const cantidad = (diferencia > 0 ? '+' : '') + formatoCantidad.format(diferencia / 1000);
-        texto('Diferencia del período', centro, cuerpo + 3.5, 8, tinta, 'center', true);
-        texto(`${cantidad} ${referencia.unidad}`, centro, cuerpo + 10, 13, colorNeto, 'center', true);
-        texto('Entradas menos salidas sin devolución', centro, cuerpo + 16.5, 7.5, tinta, 'center');
-        if (sinHora) texto(`${sinHora} de ${registradas.numeroMovimientos} salidas sin hora`, centro, cuerpo + 21, 7.5, tenue, 'center');
+        const distancia = cantidad(Math.abs(diferencia));
+        const compra = entradas.numeroMovimientos === 1 ? 'la entrada' : 'las entradas';
+        let lectura = 'Las entradas y las salidas sin devolución coinciden.';
+        if (diferencia < 0) lectura = `Las salidas sin devolución superaron ${compra} en ${distancia}.`;
+        if (diferencia > 0) lectura = `Las entradas superaron las salidas sin devolución en ${distancia}.`;
+        if (!entradas.numeroMovimientos) lectura = 'No hay entradas visibles para comparar con estas salidas.';
+        texto(lectura, x + 4, cuerpo + 28, 8, tinta);
+
+        doc.setFillColor(208, 221, 233);
+        doc.rect(corte, cuerpo + 1.5, .3, alto - altoTitulo - 3, 'F');
+        const fila = (py, etiqueta, conteo, cant, monto, color, bold = false) => {
+            texto(etiqueta, corte + 5, cuerpo + py, 8, color, 'left', bold);
+            texto(conteo, corte + 67, cuerpo + py, 8, color, 'right', bold);
+            texto(cant, fin - 42, cuerpo + py, 8, color, 'right', bold);
+            texto(monto, fin - 4, cuerpo + py, 8, color, 'right', bold);
+        };
+        fila(3.5, 'Detalle de salidas', 'Mov.', `Cantidad (${referencia.unidad})`, 'Importe', tenue, true);
+        const desglose = (py, etiqueta, grupo, total = false) => {
+            const [cant, monto] = totalesResumen(grupo, formatoSoles);
+            fila(py, etiqueta, formatoMovimientos.format(grupo.numeroMovimientos), cant, monto, tinta, total);
+        };
+        desglose(9, 'Sin devolución', salidas);
+        desglose(14.5, 'Devoluciones (no se restan)', devoluciones);
+        doc.rect(corte + 5, cuerpo + 17.5, fin - corte - 9, .25, 'F');
+        desglose(21, 'Total registrado', registradas, true);
+        const importe = formatoSoles.format(entradas.monto / 10000);
+        if (entradas.numeroMovimientos) texto(`Importe de ${compra}   ${importe}`, corte + 5, cuerpo + 28, 7.5, tenue);
+        if (sinHora) texto(`${sinHora} de ${registradas.numeroMovimientos} salidas sin hora`, fin - 4, cuerpo + 28, 7.5, tenue, 'right');
     };
 
     const exportResumenPdf = async (grupos, secciones, contexto) => {
@@ -793,6 +812,9 @@
                     doc.setFontSize(8);
                     doc.text('La diferencia usa los movimientos visibles y excluye las devoluciones. Las filas sin hora se ubican por VDC cuando es posible. Su posición es orientativa.', left, 41);
                 }
+                // El espacio forma parte de la entrada para que no quede suelto al cambiar de página.
+                const espacioEntrada = 6;
+                const separarEntrada = (row) => contexto.entreEntradas && row.index > 0 && row.raw[2] === tipoResumen.ENTRADA;
                 doc.autoTable({
                     ...layout,
                     startY: contexto.entreEntradas ? 45 : 41,
@@ -805,6 +827,10 @@
                     didParseCell: (data) => {
                         if (data.section !== 'body') return;
                         const { cell, column } = data;
+                        if (separarEntrada(data.row)) {
+                            cell.styles.cellPadding = { top: 1.1 + espacioEntrada, bottom: 1.1, left: 1.1, right: 1.1 };
+                            cell.styles.fillColor = [239, 248, 244];
+                        }
                         if (data.row.raw[0].colSpan === 9) {
                             cell.styles.fillColor = [221, 235, 248];
                             cell.styles.fontStyle = 'bold';
@@ -819,7 +845,11 @@
                             return lineas.map(() => '');
                         };
                     },
-                    didDrawCell: ({ cell }) => {
+                    didDrawCell: ({ cell, row, column, section }) => {
+                        if (section === 'body' && column.index === 10 && separarEntrada(row)) {
+                            doc.setFillColor(255, 255, 255);
+                            doc.rect(left, cell.y, width, espacioEntrada, 'F');
+                        }
                         if (cell.raw.periodo) return dibujarPeriodoPdf(doc, cell);
                         const texto = textosDetalle.get(cell.raw);
                         if (texto && cell.text.length) dibujarTextoPdf(doc, cell, texto);
