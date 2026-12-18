@@ -313,19 +313,20 @@
             Number(!a.dueno) - Number(!b.dueno) || a.dueno.localeCompare(b.dueno, 'es-PE'));
         return ordenados.flatMap((total) => {
             const dueno = total.dueno || 'Sin dueño';
-            const celdas = (grupo, clasificacion) => [
-                dueno,
-                ...(porClasificacion ? [clasificacion] : []),
-                formatoMovimientos.format(grupo.numeroMovimientos),
-                ...totalesResumen(grupo, formatoSoles)
-            ];
+            const fila = (grupo, clasificacion, clase) => ({
+                clase, grupo, etiquetas: porClasificacion ? [dueno, clasificacion] : [dueno]
+            });
             const detalle = Array.from(total.clasificaciones).sort(([a], [b]) => a.localeCompare(b, 'es-PE'));
             return [
-                { clase: porClasificacion ? 'subtotal' : '', celdas: celdas(total, 'Total del dueño') },
-                ...detalle.map(([clasificacion, grupo]) => ({ clase: 'clasificacion', celdas: celdas(grupo, clasificacion) }))
+                fila(total, 'Total del dueño', porClasificacion ? 'subtotal' : ''),
+                ...detalle.map(([clasificacion, grupo]) => fila(grupo, clasificacion, 'clasificacion'))
             ];
         });
     };
+
+    const celdasDueno = ({ etiquetas, grupo }) => [
+        ...etiquetas, formatoMovimientos.format(grupo.numeroMovimientos), ...totalesResumen(grupo, formatoSoles)
+    ];
 
     const agruparResumen = (movimientos, porClasificacion = false) => {
         const grupos = new Map();
@@ -414,10 +415,20 @@
         return [{ texto: titulo, clase: acumulado ? 'acumulado' : 'mes' }, ...filas, ...sumas];
     });
 
-    const celdasResumen = (grupo, porClasificacion, formatoMonto) => [
+    const columnasResumenEmision = (porClasificacion) => [
+        'Fecha de emisión', 'Tipo', 'Producto', ...(porClasificacion ? ['Clasificación'] : []),
+        'Und.', 'Movimientos', 'Cantidad', 'Importe (S/)'
+    ];
+    const columnasDuenos = (porClasificacion) => [
+        'Dueño', ...(porClasificacion ? ['Clasificación'] : []), 'Movimientos', 'Galones', 'Importe (S/)'
+    ];
+    const etiquetasResumen = (grupo, porClasificacion) => [
         grupo.producto,
         ...(porClasificacion ? [grupo.clasificacion || 'Todas las seleccionadas'] : []),
-        grupo.unidad,
+        grupo.unidad
+    ];
+    const celdasResumen = (grupo, porClasificacion, formatoMonto) => [
+        ...etiquetasResumen(grupo, porClasificacion),
         formatoMovimientos.format(grupo.numeroMovimientos),
         ...totalesResumen(grupo, formatoMonto)
     ];
@@ -504,6 +515,11 @@
         }
     };
 
+    const nombreResumenEmision = () => {
+        const sufijo = (report.fileBase || '').replace(/^Movimientos_Combustible_/, '');
+        return `Combustible_por_emision${sufijo ? '_' + sufijo : ''}`;
+    };
+
     const exportResumenPdf = async (grupos, secciones, contexto) => {
         const doc = await window.N360PDF.createDocument({
             orientation: 'landscape',
@@ -537,9 +553,7 @@
                 doc.setFontSize(8);
                 doc.text(contexto.alcance, left, 63);
                 const filasResumen = filasResumenMensual(secciones);
-                const columnasResumen = ['Fecha de emisión', 'Tipo', 'Producto'];
-                if (contexto.porClasificacion) columnasResumen.push('Clasificación');
-                columnasResumen.push('Und.', 'Movimientos', 'Cantidad', 'Importe (S/)');
+                const columnasResumen = columnasResumenEmision(contexto.porClasificacion);
                 const numeroColumnas = columnasResumen.length;
                 const estilosResumen = {
                     mes: { fillColor: [224, 235, 245], fontStyle: 'bold' },
@@ -636,7 +650,7 @@
                 });
 
                 if (contexto.consolidadoDuenos.length) {
-                    const columnas = ['Dueño', ...(contexto.porClasificacion ? ['Clasificación'] : []), 'Movimientos', 'Galones', 'Importe (S/)'];
+                    const columnas = columnasDuenos(contexto.porClasificacion);
                     const columnaMovimientos = columnas.length - 3;
                     let y = doc.lastAutoTable.finalY + 8;
                     if (y + 24 > doc.internal.pageSize.getHeight() - layout.margin.bottom) {
@@ -648,7 +662,7 @@
                         ...layout,
                         startY: y + 5,
                         head: [columnas],
-                        body: contexto.consolidadoDuenos.map((fila) => fila.celdas),
+                        body: contexto.consolidadoDuenos.map(celdasDueno),
                         columnStyles: {
                             [columnaMovimientos]: { halign: 'right', cellWidth: 40 },
                             [columnaMovimientos + 1]: { halign: 'right', cellWidth: 40 },
@@ -665,8 +679,69 @@
                 }
             }
         });
-        const sufijo = (report.fileBase || '').replace(/^Movimientos_Combustible_/, '');
-        doc.save(`Combustible_por_emision${sufijo ? '_' + sufijo : ''}.pdf`);
+        doc.save(`${nombreResumenEmision()}.pdf`);
+    };
+
+    const exportResumenExcel = (grupos, secciones, { filtros, alcance, porClasificacion, consolidadoDuenos }) => {
+        const { utils, writeFile } = window.XLSX;
+        const libro = utils.book_new();
+        const porDuenos = consolidadoDuenos.length > 0;
+        const anchos = {
+            'Fecha de emisión': 24, Producto: 36, Clasificación: 36, 'Und.': 10, 'Mov.': 12,
+            Grifo: 32, Dueño: 38, Observación: 60, 'Importe (S/)': 22
+        };
+        const agregarHoja = (nombre, columnas, filas, filtrar = false) => {
+            const encabezado = [[`Combustible por fecha de emisión · ${nombre}`], [filtros], [alcance], []];
+            const hoja = utils.aoa_to_sheet([...encabezado, columnas, ...filas]);
+            hoja['!cols'] = columnas.map((columna) => ({ wch: anchos[columna] || 16 }));
+            if (filtrar) {
+                hoja['!autofilter'] = { ref: utils.encode_range({
+                    s: { r: encabezado.length, c: 0 },
+                    e: { r: encabezado.length + filas.length, c: columnas.length - 1 }
+                }) };
+            }
+            utils.book_append_sheet(libro, hoja, nombre);
+        };
+        const fechaExcel = (iso, emision) => {
+            if (!iso) return 'Sin emisión';
+            if (iso < '1900-03-01') return emision || fechaResumen(iso);
+            const hora = emision?.split(' ')[1];
+            return { t: 'd', v: new Date(`${iso}T${hora || '00:00'}`), z: hora ? 'dd/mm/yyyy hh:mm' : 'dd/mm/yyyy' };
+        };
+        const valoresExcel = (grupo, formato = '"S/ "#,##0.0000') => [
+            { t: 'n', v: grupo.cantidad / 1000, z: '#,##0.000' },
+            { t: 'n', v: grupo.monto / 10000, z: formato }
+        ];
+
+        const resumen = filasResumenMensual(secciones).map(({ texto, clase, grupo }) => {
+            if (!grupo) return [texto];
+            return [
+                clase === 'diario' ? fechaExcel(grupo.fechaEmision) : texto,
+                tipoResumen[grupo.tipo], ...etiquetasResumen(grupo, porClasificacion),
+                grupo.numeroMovimientos, ...valoresExcel(grupo)
+            ];
+        });
+        agregarHoja('Resumen', columnasResumenEmision(porClasificacion), resumen);
+
+        // Una fila por movimiento para poder filtrar y sumar sin duplicar subtotales.
+        const columnasDetalle = [
+            'Fecha de emisión', 'Mov.', 'Tipo', 'Producto', ...(porClasificacion ? ['Clasificación'] : []),
+            'Und.', 'Nota', 'Grifo', 'Placa', ...(porDuenos ? ['Dueño'] : []), 'Observación', 'Cantidad', 'Importe (S/)'
+        ];
+        const detalle = grupos.flatMap((grupo) => grupo.movimientos.slice().sort((a, b) => a.id - b.id).map((mov) => [
+            fechaExcel(mov.fechaEmision, mov.emision), mov.id, tipoResumen[mov.tipo], ...etiquetasResumen(mov, porClasificacion),
+            mov.nota, mov.grifo, mov.placa, ...(porDuenos ? [mov.dueno || 'Sin dueño'] : []),
+            mov.observacion, ...valoresExcel(mov)
+        ]));
+        agregarHoja('Detalle', columnasDetalle, detalle, true);
+
+        if (porDuenos) {
+            const duenos = consolidadoDuenos.map(({ etiquetas, grupo }) => [
+                ...etiquetas, grupo.numeroMovimientos, ...valoresExcel(grupo, '"S/ "#,##0.00')
+            ]);
+            agregarHoja('Consolidado por dueño', columnasDuenos(porClasificacion), duenos);
+        }
+        writeFile(libro, `${nombreResumenEmision()}.xlsx`, { compression: true });
     };
 
     const initResumenEmision = () => {
@@ -679,6 +754,7 @@
         const opcionesClasificacion = filtroClasificacion.querySelector('[data-comb-resumen-clasificaciones-opciones]');
         const columnasClasificacion = dialog.querySelectorAll('[data-comb-resumen-clasificacion-col]');
         const pdf = dialog.querySelector('[data-comb-resumen-pdf]');
+        const excel = dialog.querySelector('[data-comb-resumen-excel]');
         const status = dialog.querySelector('[data-comb-resumen-status]');
         const error = dialog.querySelector('[data-comb-resumen-error]');
         const paneles = Array.from(dialog.querySelectorAll('[data-comb-resumen-panel]'));
@@ -692,6 +768,9 @@
         let exportando = false;
 
         const clasificacionesMarcadas = () => Array.from(opcionesClasificacion.querySelectorAll('input:checked'), (input) => input.value);
+        const actualizarBotones = () => {
+            pdf.disabled = excel.disabled = exportando || !grupos.length;
+        };
 
         const render = () => {
             const marcadas = new Set(clasificacionesMarcadas());
@@ -733,9 +812,10 @@
             consolidadoDuenos = panelDuenos.hidden ? [] : filasConsolidadoDuenos(seleccion, porClasificacion);
             if (!panelDuenos.hidden) {
                 tablaDuenos.replaceChildren();
-                for (const { clase, celdas } of consolidadoDuenos) {
+                for (const registro of consolidadoDuenos) {
                     const fila = tablaDuenos.insertRow();
-                    if (clase) fila.className = `comb-resumen-fila--${clase}`;
+                    if (registro.clase) fila.className = `comb-resumen-fila--${registro.clase}`;
+                    const celdas = celdasDueno(registro);
                     celdas.forEach((texto, index) => {
                         const cell = fila.insertCell();
                         cell.textContent = texto;
@@ -749,7 +829,7 @@
                 }
             }
             status.textContent = textoMovimientos(seleccion.length);
-            pdf.disabled = exportando || !grupos.length;
+            actualizarBotones();
             error.hidden = true;
         };
 
@@ -798,11 +878,13 @@
         tipo.addEventListener('change', render);
         producto.addEventListener('change', render);
         opcionesClasificacion.addEventListener('change', render);
-        pdf.addEventListener('click', async () => {
+        const exportar = async (formato) => {
             if (!grupos.length || exportando) return;
             error.hidden = true;
-            if (!window.N360PDF || !window.jspdf?.jsPDF) {
-                error.textContent = 'No se pudo cargar el generador PDF.';
+            const esExcel = formato === 'Excel';
+            const disponible = esExcel ? window.XLSX : window.N360PDF && window.jspdf?.jsPDF;
+            if (!disponible) {
+                error.textContent = `No se pudo cargar el generador ${formato}.`;
                 error.hidden = false;
                 return;
             }
@@ -815,18 +897,21 @@
                 ? 'Movimientos visibles del historial · Límite de 3 000 filas alcanzado.'
                 : 'Movimientos visibles del historial';
             exportando = true;
-            pdf.disabled = true;
+            actualizarBotones();
             try {
-                await exportResumenPdf(grupos, secciones, { filtros, alcance, porClasificacion, consolidadoDuenos });
+                const generar = esExcel ? exportResumenExcel : exportResumenPdf;
+                await generar(grupos, secciones, { filtros, alcance, porClasificacion, consolidadoDuenos });
             } catch (exception) {
                 console.error(exception);
-                error.textContent = 'No se pudo generar el PDF del resumen.';
+                error.textContent = `No se pudo generar el ${formato} del resumen.`;
                 error.hidden = false;
             } finally {
                 exportando = false;
-                pdf.disabled = !grupos.length;
+                actualizarBotones();
             }
-        });
+        };
+        pdf.addEventListener('click', () => exportar('PDF'));
+        excel.addEventListener('click', () => exportar('Excel'));
     };
 
     const exportPdf = async () => {
