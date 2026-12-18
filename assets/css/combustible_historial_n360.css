@@ -394,7 +394,8 @@ body:has(.comb-apuntes-dialog[open]) {
     min-width: 0;
 }
 
-.comb-resumen-duenos {
+.comb-resumen-duenos,
+.comb-resumen-saldos {
     grid-column: 1 / -1;
 }
 
@@ -424,6 +425,41 @@ body:has(.comb-apuntes-dialog[open]) {
 
 .comb-resumen-dialog--clasificacion .comb-resumen-wrap table {
     min-width: 560px;
+}
+
+.comb-resumen-saldos .comb-resumen-wrap .stock-table {
+    min-width: 800px;
+}
+
+.comb-resumen-saldos .stock-table :is(th, td) {
+    padding: 8px;
+    text-transform: none;
+    line-height: 1.35;
+}
+
+.comb-resumen-saldos .stock-num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.comb-resumen-saldos small {
+    display: block;
+    color: #54657a;
+}
+
+.comb-resumen-saldos .stock-table td:last-child {
+    background: #edf6f2;
+    color: #08764f;
+    font-weight: 800;
+}
+
+.comb-resumen-saldos .stock-table td.es-negativo {
+    color: #b83227;
+}
+
+.comb-resumen-saldos .stock-table td.es-negativo:last-child {
+    background: #fff0ed;
 }
 
 .comb-resumen-wrap .stock-table .comb-resumen-fila--mes td {
