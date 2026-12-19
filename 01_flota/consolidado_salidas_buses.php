@@ -40,6 +40,8 @@ require_once __DIR__ . '/flota_conductores_orden.php';
 require_once __DIR__ . '/flota_contratos.php';
 require_once __DIR__ . '/flota_contratos_ui.php';
 
+const CSB_ESTADOS_EDICION_CONDUCTORES = ['OBSERVADO', 'TRANSBORDO', 'TRANSBORDADO'];
+
 function csb_h($value): string {
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 }
@@ -952,8 +954,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $current = n360_flota_lock_driver_order($conn, $id, (string)($_POST['expected_order_token'] ?? ''));
             $estadoActual = strtoupper(trim((string)($current['clm_salprog_revision_estado'] ?? 'PENDIENTE')));
-            if ($estadoActual !== 'OBSERVADO') {
-                throw new RuntimeException('Solo puedes editar conductores cuando el registro esta OBSERVADO.');
+            if (!in_array($estadoActual, CSB_ESTADOS_EDICION_CONDUCTORES, true)) {
+                throw new RuntimeException('Solo puedes editar conductores en viajes guardados como OBSERVADO, TRANSBORDO o TRANSBORDADO.');
             }
 
             $oldText = trim((string)($current['clm_salprog_conductores_texto'] ?? ''));
@@ -1022,8 +1024,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $current = n360_flota_lock_driver_order($conn, $id, (string)($_POST['expected_order_token'] ?? ''));
             $estadoActual = strtoupper(trim((string)($current['clm_salprog_revision_estado'] ?? 'PENDIENTE')));
-            if ($estadoActual !== 'OBSERVADO') {
-                throw new RuntimeException('Solo puedes agregar conductores cuando el registro esta OBSERVADO.');
+            if (!in_array($estadoActual, CSB_ESTADOS_EDICION_CONDUCTORES, true)) {
+                throw new RuntimeException('Solo puedes agregar conductores en viajes guardados como OBSERVADO, TRANSBORDO o TRANSBORDADO.');
             }
 
             $oldText = trim((string)($current['clm_salprog_conductores_texto'] ?? ''));
@@ -2153,6 +2155,7 @@ ksort($groupCounters, SORT_NATURAL | SORT_FLAG_CASE);
                             <?php
                                 $id = (int)($row['clm_salprog_id'] ?? 0);
                                 $estado = strtoupper((string)($row['clm_salprog_revision_estado'] ?? 'PENDIENTE'));
+                                $estadoPermiteConductores = in_array($estado, CSB_ESTADOS_EDICION_CONDUCTORES, true);
                                 $busLabel = trim((string)($row['clm_salprog_bus'] ?? ''));
                                 $placaLabel = trim((string)($row['clm_salprog_placa'] ?? ''));
                                 $unidadLabel = $busLabel !== '' && $placaLabel !== '' ? "{$busLabel} ({$placaLabel})" : ($busLabel ?: ($placaLabel ?: '-'));
@@ -2288,7 +2291,7 @@ ksort($groupCounters, SORT_NATURAL | SORT_FLAG_CASE);
                                                     data-csb-driver-index="<?= (int)$indexConductor ?>"
                                                     title="Editar conductor"
                                                     aria-label="Editar conductor"
-                                                    <?= $estado === 'OBSERVADO' ? '' : 'hidden' ?>
+                                                    <?= $estadoPermiteConductores ? '' : 'hidden' ?>
                                                 >
                                                     <i class="bi bi-pencil-square"></i>
                                                 </button>
@@ -2302,7 +2305,7 @@ ksort($groupCounters, SORT_NATURAL | SORT_FLAG_CASE);
                                                 data-csb-driver-add
                                                 title="Agregar conductor"
                                                 aria-label="Agregar conductor"
-                                                <?= $estado === 'OBSERVADO' ? '' : 'hidden' ?>
+                                                <?= $estadoPermiteConductores ? '' : 'hidden' ?>
                                             >
                                                 <i class="bi bi-person-plus-fill"></i>
                                                 <span>Agregar conductor</span>
@@ -2529,7 +2532,7 @@ ksort($groupCounters, SORT_NATURAL | SORT_FLAG_CASE);
         <div class="modal-content">
             <div class="csb-modal-head">
                 <div>
-                    <span><i class="bi bi-pencil-square"></i> Registro observado</span>
+                    <span><i class="bi bi-pencil-square"></i> Estado guardado <strong data-csb-driver-status></strong></span>
                     <h2 data-csb-driver-modal-title>Editar conductor del consolidado</h2>
                 </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
@@ -2545,7 +2548,7 @@ ksort($groupCounters, SORT_NATURAL | SORT_FLAG_CASE);
                 </label>
                 <div class="csb-driver-list" data-csb-driver-list></div>
                 <p class="csb-driver-help">
-                    El texto del consolidado se actualizara y el JSON conservara el historial de cambios.
+                    El cambio quedará en el historial del viaje y se conservará su estado.
                 </p>
             </div>
             <div class="modal-footer">
@@ -2881,6 +2884,7 @@ ksort($groupCounters, SORT_NATURAL | SORT_FLAG_CASE);
 <script>
 window.N360_CSB = {
     canEdit: <?= $canEdit ? 'true' : 'false' ?>,
+    driverEditStates: <?= json_encode(CSB_ESTADOS_EDICION_CONDUCTORES) ?>,
     canSwapDrivers: <?= ($canEdit && $driverSwapReady) ? 'true' : 'false' ?>,
     canApprove: <?= $canApprove ? 'true' : 'false' ?>,
     physicalRouteReady: <?= $hojaFisicaReady ? 'true' : 'false' ?>,
@@ -2923,7 +2927,7 @@ window.N360_SALPROG_HISTORY = {
 <script src="<?= n360_asset('assets/js/header_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/dialog_n360.js') ?>"></script>
 <?php n360_contract_render($conn, $canEdit, $isAdmin); ?>
-<script src="<?= htmlspecialchars(n360_asset_url('assets/js/flota_consolidado_salidas_n360.js') . '&csb=route-pdf-8&buses-xlsx=2&revision-filter=1', ENT_QUOTES, 'UTF-8') ?>"></script>
+<script src="<?= htmlspecialchars(n360_asset_url('assets/js/flota_consolidado_salidas_n360.js') . '&csb=route-pdf-8&buses-xlsx=2&revision-filter=1&driver-states=1', ENT_QUOTES, 'UTF-8') ?>"></script>
 <script src="<?= htmlspecialchars(n360_asset_url('assets/js/flota_salida_historial_n360.js') . '&hist=consolidado-2', ENT_QUOTES, 'UTF-8') ?>"></script>
 <script src="<?= htmlspecialchars(n360_asset_url('assets/js/flota_evidencias_n360.js') . '&fe=readonly-4', ENT_QUOTES, 'UTF-8') ?>"></script>
 <?php n360_render_footer(); ?>

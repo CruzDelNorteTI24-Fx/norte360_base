@@ -1,6 +1,8 @@
 (function () {
   const cfg = window.N360_CSB || {};
   const canEdit = cfg.canEdit === true;
+  const driverEditStates = new Set(cfg.driverEditStates || []);
+  const canEditDrivers = (row) => canEdit && driverEditStates.has(row.dataset.csbDbRevision);
   const canApprove = cfg.canApprove === true;
   const endpoint = cfg.endpoint || 'consolidado_salidas_buses.php';
   const csrf = cfg.csrf || '';
@@ -1427,14 +1429,14 @@
     row.querySelectorAll('[data-csb-state-option]').forEach((button) => {
       button.classList.toggle('is-active', String(button.dataset.csbStateOption || '').toUpperCase() === value);
     });
+    const driversEditable = canEditDrivers(row);
     row.querySelectorAll('[data-csb-driver-edit]').forEach((button) => {
-      const allowed = canEdit && dbValue === 'OBSERVADO';
-      button.hidden = !allowed;
-      button.disabled = revisionBusy || !allowed;
+      button.hidden = !driversEditable;
+      button.disabled = revisionBusy || !driversEditable;
     });
     row.querySelectorAll('[data-csb-driver-add]').forEach((button) => {
       const driverCount = row.querySelectorAll('[data-csb-driver-line]').length;
-      const canAdd = canEdit && dbValue === 'OBSERVADO' && driverCount < 2;
+      const canAdd = driversEditable && driverCount < 2;
       button.hidden = !canAdd;
       button.disabled = revisionBusy || !canAdd;
     });
@@ -2094,6 +2096,7 @@
 
     const modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
     const titleEl = modalEl.querySelector('[data-csb-driver-modal-title]');
+    const statusEl = modalEl.querySelector('[data-csb-driver-status]');
     const currentLabelEl = modalEl.querySelector('[data-csb-driver-current-label]');
     const currentEl = modalEl.querySelector('[data-csb-driver-current]');
     const searchInput = modalEl.querySelector('[data-csb-driver-search]');
@@ -2157,10 +2160,9 @@
     };
 
     const openDriverModal = ({ mode, row, line = null, index = -1 }) => {
-      const estadoDb = String(row?.dataset.csbDbRevision || row?.querySelector('[data-csb-field="estado"]')?.value || '').toUpperCase();
       if (!row || revisionBusy) return;
-      if (estadoDb !== 'OBSERVADO') {
-        showNotice(`Guarda la revision como OBSERVADO antes de ${mode === 'add' ? 'agregar' : 'editar'} conductores.`, false);
+      if (!canEditDrivers(row)) {
+        showNotice(`Solo puedes ${mode === 'add' ? 'agregar' : 'editar'} conductores en viajes guardados como OBSERVADO, TRANSBORDO o TRANSBORDADO.`, false);
         return;
       }
       if (!conductores.length) {
@@ -2177,6 +2179,7 @@
       }
 
       state = { mode, row, line, index, token: row.dataset.csbDriverOrderToken || '', selected: null };
+      if (statusEl) statusEl.textContent = row.dataset.csbDbRevision;
       if (titleEl) titleEl.textContent = mode === 'add' ? 'Agregar conductor al consolidado' : 'Editar conductor del consolidado';
       if (currentLabelEl) currentLabelEl.textContent = mode === 'add' ? 'Conductor ya asignado' : 'Conductor actual';
       setSaveLabel(mode === 'add' ? 'Agregar conductor' : 'Guardar conductor');
