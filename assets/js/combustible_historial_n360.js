@@ -642,8 +642,10 @@
         const producto = doc.splitTextToSize(`${referencia.producto}   ·   ${referencia.grifo}`, ancho * .44 - 6);
         const altoTitulo = 4 + Math.max(titulo.length, producto.length) * 3.4;
         const clases = [...porClase.keys()].sort((a, b) => a.localeCompare(b, 'es-PE'));
-        const filas = 1 + clases.length + (clases.length === 1 ? 0 : 1);
-        const altoFila = 6.5;
+        const filasSaldo = periodo.saldoInicial === null ? 0 : 1;
+        // Entrada y total de salidas preceden al desglose, incluso con una sola clasificación.
+        const filas = filasSaldo + 2 + clases.length;
+        const altoFila = 5.6;
         const altoCabecera = 6;
         const altoCierre = periodo.saldoInicial === null ? 9 : 14;
         return [{
@@ -668,9 +670,20 @@
             doc.text(valor, px, py, { align, baseline: 'middle' });
         };
         const cantidad = (valor) => formatoCantidad.format(valor / 1000);
-        const colMov = x + ancho * .52;
-        const colCantidad = x + ancho * .77;
+        const colCantidad = x + ancho / 2;
+        const colMov = x + ancho * .73;
         const colImporte = fin - 4;
+        // Centramos cada columna por su cifra más ancha y alineamos las filas por la derecha.
+        const tamanoNumero = 8.5;
+        const tamanoMov = 8;
+        const cantidades = [entradas.cantidad, salidas.cantidad, ...clases.map(clase => porClase.get(clase).cantidad)];
+        if (saldoInicial !== null) cantidades.push(saldoInicial);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(tamanoNumero);
+        const finCantidad = colCantidad + Math.max(...cantidades.map(valor => doc.getTextWidth(cantidad(valor)))) / 2;
+        doc.setFontSize(tamanoMov);
+        const maxMov = Math.max(entradas.numeroMovimientos, salidas.numeroMovimientos);
+        const finMov = colMov + doc.getTextWidth(formatoMovimientos.format(maxMov)) / 2;
 
         doc.setFillColor(224, 235, 245);
         doc.rect(x, y, ancho, altoTitulo, 'F');
@@ -681,38 +694,45 @@
         doc.rect(x, cuerpo, ancho, altoCabecera, 'F');
         const cabecera = cuerpo + altoCabecera / 2;
         texto('Concepto', x + 10, cabecera, 7.5, tenue, 'left', true);
+        texto(`Cantidad (${referencia.unidad})`, colCantidad, cabecera, 7.5, tenue, 'center', true);
         texto('Movimientos', colMov, cabecera, 7.5, tenue, 'center', true);
-        texto(`Cantidad (${referencia.unidad})`, colCantidad, cabecera, 7.5, tenue, 'right', true);
         texto('Importe', colImporte, cabecera, 7.5, tenue, 'right', true);
 
         let py = cuerpo + altoCabecera;
-        const fila = (signo, etiqueta, grupo, color) => {
-            const totalSalidas = grupo === salidas || (clases.length === 1 && grupo !== entradas);
-            const sinHoraTexto = totalSalidas && sinHora ? `  (${sinHora} sin hora)` : '';
-            doc.setFillColor(...(!signo ? [237, 242, 247] : [250, 252, 254]));
-            doc.rect(x, py, ancho, altoFila, 'F');
+        doc.setFillColor(250, 252, 254);
+        doc.rect(x, py, ancho, cell.height - altoTitulo - altoCabecera - altoCierre, 'F');
+        const fila = (signo, etiqueta, grupo, color, desglose = false) => {
+            const esTotal = grupo === salidas;
+            const tamano = desglose ? 8 : 8.5;
             const medio = py + altoFila / 2;
-            texto(signo, x + 5, medio, 11, color, 'center', true);
-            texto(etiqueta, x + 10, medio, 8.5, color, 'left', true);
-            texto(formatoMovimientos.format(grupo.numeroMovimientos) + sinHoraTexto, colMov, medio, 8, tenue, 'center');
-            texto(cantidad(grupo.cantidad), colCantidad, medio, 8.5, tinta, 'right', true);
-            texto(formatoSoles.format(grupo.monto / 10000), colImporte, medio, 8.5, tinta, 'right');
+            if (signo) texto(signo, x + 5, medio, 11, color, 'center', true);
+            texto(etiqueta, x + (desglose ? 18 : 10), medio, tamano, color, 'left', !desglose);
+            if (esTotal && sinHora) {
+                texto(`(${sinHora} sin hora)`, x + 12 + doc.getTextWidth(etiqueta), medio, 7.5, tenue);
+            }
+            texto(cantidad(grupo.cantidad), finCantidad, medio, tamanoNumero, color, 'right', !desglose);
+            if (grupo.numeroMovimientos !== undefined) {
+                texto(formatoMovimientos.format(grupo.numeroMovimientos), finMov, medio, tamanoMov, color, 'right', esTotal);
+                texto(formatoSoles.format(grupo.monto / 10000), colImporte, medio, tamanoNumero, color, 'right', esTotal);
+            }
             py += altoFila;
         };
-        fila('+', entradas.numeroMovimientos > 1 ? 'Entradas' : 'Entrada', entradas, verdePdf);
-        for (const clase of clases) {
-            const color = clase === 'NO HAY SIGUIENTE CORRELATIVO' ? [146, 64, 14] : coloresEtiquetasPdf.get(clase) || tinta;
-            fila('–', etiquetaSalida(clase), porClase.get(clase), color);
+        // El saldo ya viene del cierre anterior y no representa un movimiento ni un importe.
+        if (saldoInicial !== null) {
+            fila('', 'Saldo inicial', { cantidad: saldoInicial }, saldoInicial < 0 ? rojoPdf : tinta);
         }
-        // Con una sola clasificación, su fila ya contiene el total.
-        if (clases.length !== 1) fila('', 'Total de salidas', salidas, tinta);
+        fila('+', entradas.numeroMovimientos > 1 ? 'Entradas' : 'Entrada', entradas, verdePdf);
+        fila('–', 'Total de salidas', salidas, rojoPdf);
+        for (const clase of clases) {
+            fila('', etiquetaSalida(clase), porClase.get(clase), rojoPdf, true);
+        }
 
         const neto = (diferencia > 0 ? '+' : '') + cantidad(diferencia);
         doc.setFillColor(239, 244, 249);
         doc.rect(x, py, ancho, altoCierre, 'F');
         if (saldoInicial === null) {
             texto('Diferencia del período', x + 10, py + 4.5, 9, tinta, 'left', true);
-            texto('Sin emisión · Fuera del saldo acumulado', colMov, py + 4.5, 8.5, tenue, 'center');
+            texto('Sin emisión · Fuera del saldo acumulado', colCantidad, py + 4.5, 8.5, tenue, 'center');
             texto(`${neto} ${referencia.unidad}`, colImporte, py + 4.5, 11, colorNeto, 'right', true);
             return;
         }
