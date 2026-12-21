@@ -111,6 +111,105 @@
     grid-column: span 2;
 }
 
+.comb-date-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px 14px;
+    padding: 10px 18px 14px;
+    border-top: 1px solid #e3ebf5;
+    background: #f8fbff;
+}
+
+.comb-date-filters label {
+    display: grid;
+    gap: 4px;
+    color: #344960;
+    font-size: .8rem;
+    font-weight: 700;
+}
+
+.comb-date-filters select {
+    min-height: 35px;
+    padding: 5px 9px;
+    border: 1px solid #cbdced;
+    border-radius: 7px;
+    background: #fff;
+    color: #142e49;
+    font-size: .85rem;
+    font-weight: 500;
+}
+
+.comb-date-filters .stock-btn {
+    min-height: 35px;
+    padding: 6px 10px;
+    font-size: .8rem;
+}
+
+.comb-date-filters .stock-btn:disabled {
+    opacity: .55;
+    cursor: default;
+}
+
+.comb-diff-count {
+    margin: 0 0 2px auto;
+    padding: 6px 10px;
+    border-radius: 999px;
+    font-size: .8rem;
+    font-weight: 800;
+}
+
+@media (max-width: 760px) {
+    .comb-date-filters label {
+        width: 100%;
+    }
+}
+
+.comb-emision-add,
+.comb-date-check,
+.comb-date-check span {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.comb-date-check {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+    font-size: .75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.comb-date-check span {
+    padding: 2px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+}
+
+.comb-date-day {
+    color: #334155;
+    background: #eff5fb;
+}
+
+.comb-date-equal {
+    background: #eaf7f2;
+    color: #11644c;
+}
+
+.comb-date-diff,
+.comb-diff-count {
+    background: #fff1dd;
+    color: #934106;
+}
+
+.comb-date-missing {
+    color: #495b72;
+    background: #f1f4f8;
+}
+
 .comb-filters .stock-filter-actions {
     grid-column: span 1;
     min-width: 0;
@@ -210,11 +309,6 @@
 
 .comb-emision-add:hover {
     background: #eaf4fc;
-}
-
-.comb-emision-add--hour {
-    -webkit-user-select: none;
-    user-select: none;
 }
 
 .comb-emision-suggest {

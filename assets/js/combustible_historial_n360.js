@@ -17,8 +17,116 @@
         return text.length > size ? `${text.slice(0, size - 1)}...` : text;
     };
 
+    const datePanel = document.querySelector('[data-comb-date-filters]');
+    const dateComparison = datePanel?.querySelector('[data-comb-date-compare]');
+    const datePending = datePanel?.querySelector('[data-comb-date-pending]');
+    const dateReset = datePanel?.querySelector('[data-comb-date-reset]');
+    const emptyRow = table?.querySelector('[data-combustible-empty]');
+    const emptyMessage = emptyRow?.cells[0].textContent;
+    const emissionRange = document.querySelector('input[name="desde_emision"]')?.defaultValue
+        || document.querySelector('input[name="hasta_emision"]')?.defaultValue;
+    const matchesDates = (row, comparison, pending) => {
+        const { fechaEmision: emision, horaEmision: hora, diaRegistro: registro, diaObservacion: obs } = row.dataset;
+        if (pending === 'fecha' && emision) return false;
+        if (pending === 'hora' && (!emision || hora)) return false;
+        switch (comparison) {
+            case 'diferencias': return row.hasAttribute('data-comb-date-diff');
+            case 'emision_registro': return emision && registro && emision !== registro;
+            case 'obs_registro': return obs && registro && obs !== registro;
+            case 'obs_emision': return obs && emision && obs !== emision;
+            case 'coinciden': return obs && obs === registro && obs === emision;
+            case 'sin_obs': return !obs && !row.hasAttribute('data-varias-fechas');
+            case 'varias_obs': return row.hasAttribute('data-varias-fechas');
+            default: return true;
+        }
+    };
+
+    const reportFilters = () => {
+        const filters = [...(report.filters || [])];
+        if (dateComparison?.value) {
+            filters.push('Fechas: ' + dateComparison.selectedOptions[0].textContent.replace(' ≠ ', ' distinta de '));
+        }
+        if (datePending?.value) filters.push(datePending.selectedOptions[0].textContent);
+        return filters.filter(Boolean);
+    };
+
+    const kpis = document.querySelectorAll('[data-comb-kpi]');
+    const qtyFormat = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 4 });
+    const moneyFormat = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const updateTotals = (visible) => {
+        const totals = { entradas: 0, salidas: 0, monto_entradas: 0 };
+        visible.forEach(({ dataset }) => {
+            if (dataset.tipo === 'ENTRADA') {
+                totals.entradas += Number(dataset.cantidad);
+                totals.monto_entradas += Number(dataset.monto);
+            } else if (dataset.tipo === 'SALIDA') {
+                totals.salidas += Number(dataset.cantidad);
+            }
+        });
+        totals.balance = Number((totals.entradas - totals.salidas).toFixed(4)) || 0;
+        kpis.forEach(node => {
+            const key = node.dataset.combKpi;
+            node.textContent = key === 'monto_entradas'
+                ? 'S/ ' + moneyFormat.format(totals[key]) : qtyFormat.format(totals[key]);
+        });
+    };
+
+    const diffCount = document.querySelector('[data-comb-date-count]');
+    const updateDateCheck = (row) => {
+        const check = row.querySelector('[data-comb-date-check]');
+        if (!check) return;
+        const { diaRegistro: registro, fechaEmision: emision, diaObservacion: obs } = row.dataset;
+        const sinObs = row.hasAttribute('data-varias-fechas') ? 'Varias fechas en observación' : 'Sin fecha en observación';
+        const dias = new Set([registro, emision, obs].filter(Boolean));
+        row.toggleAttribute('data-comb-date-diff', dias.size > 1);
+        check.title = [
+            'Registro ' + (registro ? fechaResumen(registro) : 'sin fecha'),
+            'Emisión ' + (emision ? fechaResumen(emision) : 'sin fecha'),
+            obs ? 'Observación ' + fechaResumen(obs) : sinObs
+        ].join(' · ');
+        check.replaceChildren();
+        const badge = (text, state) => {
+            const span = document.createElement('span');
+            span.className = 'comb-date-' + state;
+            span.textContent = text;
+            check.append(span);
+        };
+        if (obs && obs === registro && obs === emision) {
+            badge('Las tres fechas coinciden', 'equal');
+        } else if (obs) {
+            badge('Obs. ' + fechaResumen(obs), 'day');
+            const compare = (day, name) => {
+                if (!day) badge('Sin ' + name, 'missing');
+                else if (day === obs) badge('= ' + name, 'equal');
+                else badge('≠ ' + name, 'diff');
+            };
+            compare(registro, 'registro');
+            compare(emision, 'emisión');
+        } else {
+            badge(sinObs, 'missing');
+            if (!registro || !emision) badge(!emision ? 'Sin emisión' : 'Sin registro', 'missing');
+            else if (registro === emision) badge('Emisión = registro', 'equal');
+            else badge('Emisión ≠ registro', 'diff');
+        }
+    };
+
     const updateCount = () => {
-        const count = visibleRows().length;
+        const visible = visibleRows();
+        const count = visible.length;
+        if (emptyRow) {
+            emptyRow.hidden = count > 0;
+            if (!count) {
+                emptyRow.cells[0].textContent = datePending?.value === 'fecha' && emissionRange
+                    ? 'El rango de emisión excluye movimientos sin fecha. Deja en blanco Emisión desde y Emisión hasta y pulsa Filtrar para cargarlos.'
+                    : emptyMessage;
+            }
+        }
+        if (datePanel) updateTotals(visible);
+        if (diffCount) {
+            const differences = visible.filter(row => row.hasAttribute('data-comb-date-diff')).length;
+            diffCount.textContent = differences.toLocaleString('es-PE') + ' con diferencias de fecha';
+            diffCount.hidden = differences === 0;
+        }
         const formatted = new Intl.NumberFormat('es-PE').format(count);
         if (countNode) countNode.textContent = formatted;
         if (pillNode) pillNode.textContent = `${formatted} registros`;
@@ -26,9 +134,13 @@
 
     const applySearch = () => {
         const needle = normalize(searchInput ? searchInput.value : '');
-        rows.forEach((row) => {
-            const blob = normalize(row.dataset.search || row.textContent || '');
-            row.style.display = !needle || blob.includes(needle) ? '' : 'none';
+        const comparison = dateComparison?.value;
+        const pending = datePending?.value;
+        if (dateReset) dateReset.disabled = !comparison && !pending;
+        rows.forEach(row => {
+            const found = !needle || normalize(row.dataset.search || row.textContent).includes(needle);
+            const matches = (!comparison && !pending) || matchesDates(row, comparison, pending);
+            row.style.display = found && matches ? '' : 'none';
         });
         updateCount();
     };
@@ -55,6 +167,7 @@
     };
 
     const getCellExportText = (cell) => {
+        cell = cell.querySelector('[data-comb-obs-text]') || cell;
         if (cell.dataset.combExportText) return clean(cell.dataset.combExportText);
         if (!cell.querySelector('[data-comb-additional-price][hidden]')) return clean(cell.textContent);
         const copy = cell.cloneNode(true);
@@ -183,6 +296,8 @@
                 }
                 cell.dataset.combExportText = data.emision_display;
                 row.dataset.fechaEmision = data.fecha_emision;
+                row.dataset.horaEmision = timeDisplay || '';
+                updateDateCheck(row);
                 row.dataset.search = (row.dataset.search || '') + ' ' + data.fecha_emision + ' ' + data.emision_display;
                 applySearch();
                 if (fromDialog) dialog.close();
@@ -261,6 +376,7 @@
         .map((row) => {
             const { tipo, fechaEmision, productoId, cantidad, monto } = row.dataset;
             const cells = row.children;
+            const observacion = getCellExportText(cells[13]);
             const categoria = clean(row.querySelector('[data-comb-classification-column]')?.textContent) || 'Sin clasificación';
             const dueno = porDuenos ? clean(row.querySelector('[data-comb-owner-column]')?.textContent) : '';
             return {
@@ -271,14 +387,14 @@
                 productoId,
                 producto: clean(cells[5].textContent),
                 clasificacion: categoria,
-                factura: tipo === 'ENTRADA' ? cells[13].textContent.match(patronFactura)?.[0].toUpperCase() : null,
+                factura: tipo === 'ENTRADA' ? observacion.match(patronFactura)?.[0].toUpperCase() : null,
                 unidad: clean(cells[6].textContent),
                 nota: getCellExportText(cells[3]),
                 grifoId: row.dataset.grifoId,
                 grifo: clean(cells[4].textContent),
                 placa: clean(cells[7].textContent),
                 dueno: dueno === '—' || dueno === '-' ? '' : dueno,
-                observacion: getCellExportText(cells[13]),
+                observacion,
                 numeroMovimientos: 1,
                 // Los enteros conservan los decimales de las columnas MySQL al sumar.
                 cantidad: Math.round(Number(cantidad) * 1000),
@@ -1418,7 +1534,7 @@
             const filtros = [
                 tipo.selectedOptions[0].text, producto.selectedOptions[0].text,
                 porClasificacion ? `Clasificación: ${clasificacionesMarcadas().join(', ')}` : '',
-                report.period, ...(report.filters || []), searchInput?.value.trim()
+                report.period, ...reportFilters(), searchInput?.value.trim()
             ].filter(Boolean).join(' | ');
             const alcance = dialog.querySelector('[data-comb-resumen-limit]')
                 ? 'Movimientos visibles del historial · Límite de 3 000 filas alcanzado.'
@@ -1456,7 +1572,7 @@
         }
 
         try {
-            const filters = Array.isArray(report.filters) ? report.filters.filter(Boolean).join(' | ') : '';
+            const filters = reportFilters().join(' | ');
             const doc = await window.N360PDF.createDocument({
                 orientation: 'landscape',
                 title: report.title || 'HISTORIAL DE COMBUSTIBLE',
@@ -1553,7 +1669,7 @@
         const sheetRows = [
             [report.title || 'HISTORIAL DE COMBUSTIBLE'],
             [`Periodo: ${report.period || '-'}`],
-            Array.isArray(report.filters) ? [`Filtros: ${report.filters.filter(Boolean).join(' | ')}`] : ['Filtros: -'],
+            ['Filtros: ' + (reportFilters().join(' | ') || '-')],
             [],
             payload.head,
             ...payload.body
@@ -1565,12 +1681,17 @@
         window.XLSX.writeFile(wb, `${report.fileBase || 'Movimientos_Combustible'}.xlsx`);
     };
 
-    if (searchInput) {
-        searchInput.addEventListener('input', applySearch);
-        applySearch();
-    } else {
-        updateCount();
+    if (datePanel) {
+        rows.forEach(updateDateCheck);
+        datePanel.addEventListener('change', applySearch);
+        dateReset.addEventListener('click', () => {
+            dateComparison.value = '';
+            datePending.value = '';
+            datePanel.dispatchEvent(new Event('change'));
+        });
     }
+    searchInput?.addEventListener('input', applySearch);
+    applySearch();
 
     const formatPrice4 = (value) => {
         const number = Number(value);

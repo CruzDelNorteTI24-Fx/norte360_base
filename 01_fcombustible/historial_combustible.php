@@ -92,17 +92,17 @@ function comb_emission_display(string $date, ?string $time): string
     return comb_valid_emission_time($time) ? $display . ' ' . substr($time, 0, 5) : $display;
 }
 
-function comb_suggested_emission_date(string $observation): string
+function comb_observation_dates(string $observation): array
 {
     $pattern = '~(?<![\p{L}\p{N}/])(?|
         ([0-9]{2})/([0-9]{2})/([0-9]{4}|[0-9]{2})
         | (?<!\p{N}\.)([0-9]{2})\.([0-9]{2})\.([0-9]{4}|[0-9]{2})(?!\.\p{N})
     )(?![\p{L}\p{N}/])~ux';
     if (!preg_match_all($pattern, $observation, $matches, PREG_SET_ORDER)) {
-        return '';
+        return [];
     }
 
-    $suggestion = '';
+    $dates = [];
     foreach ($matches as [, $day, $month, $year]) {
         if (strlen($year) === 2) {
             $year = '20' . $year;
@@ -111,12 +111,9 @@ function comb_suggested_emission_date(string $observation): string
         if ($date < '1000-01-01') {
             continue;
         }
-        if ($suggestion !== '' && $suggestion !== $date) {
-            return '';
-        }
-        $suggestion = $date;
+        $dates[$date] = true;
     }
-    return $suggestion;
+    return array_keys($dates);
 }
 
 function comb_period_label(string $desde, string $hasta): string
@@ -815,7 +812,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
     <link rel="stylesheet" href="<?= n360_asset('assets/css/footer_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/content_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/inventario_stock_n360.css') ?>">
-    <link rel="stylesheet" href="<?= n360_asset('assets/css/combustible_historial_n360.css?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&apuntes=1&sugerencia-emision=1&consolidado-duenos=2&excel-emision=1&saldos=3') ?>">
+    <link rel="stylesheet" href="<?= n360_asset('assets/css/combustible_historial_n360.css?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&apuntes=1&sugerencia-emision=1&consolidado-duenos=2&excel-emision=1&saldos=3&comparar-fechas=2') ?>">
 </head>
 <body>
 <?php n360_render_sidebar(); ?>
@@ -881,19 +878,19 @@ require_once __DIR__ . '/../layout/content_n360.php';
             </article>
             <article class="stock-kpi stock-kpi--green">
                 <span>Entradas (cantidad)</span>
-                <strong><?= comb_fmt_qty($kpis['entradas']) ?></strong>
+                <strong data-comb-kpi="entradas"><?= comb_fmt_qty($kpis['entradas']) ?></strong>
             </article>
             <article class="stock-kpi stock-kpi--red">
                 <span>Salidas (cantidad)</span>
-                <strong><?= comb_fmt_qty($kpis['salidas']) ?></strong>
+                <strong data-comb-kpi="salidas"><?= comb_fmt_qty($kpis['salidas']) ?></strong>
             </article>
             <article class="stock-kpi stock-kpi--blue">
                 <span>Saldo neto (cant)</span>
-                <strong><?= comb_fmt_qty($kpis['balance']) ?></strong>
+                <strong data-comb-kpi="balance"><?= comb_fmt_qty($kpis['balance']) ?></strong>
             </article>
             <article class="stock-kpi stock-kpi--amber">
                 <span>Entradas (S/.)</span>
-                <strong><?= comb_fmt_money($kpis['monto_entradas']) ?></strong>
+                <strong data-comb-kpi="monto_entradas"><?= comb_fmt_money($kpis['monto_entradas']) ?></strong>
             </article>
         </section>
 
@@ -994,6 +991,36 @@ require_once __DIR__ . '/../layout/content_n360.php';
                 <span class="stock-pill" data-combustible-visible-pill><?= number_format($kpis['movimientos']) ?> registros</span>
             </header>
 
+            <?php if ($canAddEmision): ?>
+                <div class="comb-date-filters" data-comb-date-filters role="group" aria-label="Revisión de fechas en las filas cargadas">
+                    <label>
+                        <span>Comparar fechas</span>
+                        <select data-comb-date-compare autocomplete="off">
+                            <option value="">Todas</option>
+                            <option value="diferencias">Alguna diferencia</option>
+                            <option value="emision_registro">Emisión ≠ registro</option>
+                            <option value="obs_registro">Observación ≠ registro</option>
+                            <option value="obs_emision">Observación ≠ emisión</option>
+                            <option value="coinciden">Las tres coinciden</option>
+                            <option value="sin_obs">Sin fecha en observación</option>
+                            <option value="varias_obs">Varias fechas en observación</option>
+                        </select>
+                    </label>
+                    <label>
+                        <span>Pendientes de emisión</span>
+                        <select data-comb-date-pending autocomplete="off">
+                            <option value="">Todos los movimientos</option>
+                            <option value="fecha">Falta fecha de emisión</option>
+                            <option value="hora">Falta hora de emisión</option>
+                        </select>
+                    </label>
+                    <button type="button" class="stock-btn stock-btn--soft" data-comb-date-reset disabled>
+                        <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Restablecer
+                    </button>
+                    <span class="comb-diff-count" data-comb-date-count hidden></span>
+                </div>
+            <?php endif; ?>
+
             <div class="stock-table-wrap">
                 <table class="stock-table comb-table" data-combustible-table>
                     <thead>
@@ -1016,11 +1043,10 @@ require_once __DIR__ . '/../layout/content_n360.php';
                         </tr>
                     </thead>
                     <tbody>
-                        <?php if (!$rows): ?>
-                            <tr data-combustible-empty>
-                                <td colspan="13" class="stock-empty">No hay movimientos para los filtros actuales.</td>
-                            </tr>
-                        <?php else: ?>
+                        <tr data-combustible-empty <?= $rows ? 'hidden' : '' ?>>
+                            <td colspan="13" class="stock-empty">No hay movimientos para los filtros actuales.</td>
+                        </tr>
+                        <?php if ($rows): ?>
                             <?php foreach ($rows as $row):
                                 $tipoRow = strtoupper((string)($row['tipo'] ?? ''));
                                 $fechaEmision = comb_valid_date($row['fecha_emision'], '');
@@ -1045,12 +1071,22 @@ require_once __DIR__ . '/../layout/content_n360.php';
                                 ]);
                                 $unidadTxt = comb_vehicle_label($row['bus'] ?? '', $row['placa'] ?? '');
                                 $clasificacion = comb_observacion_clasificacion($row['observacion'] ?? '');
+                                if ($canAddEmision) {
+                                    $fechasObs = comb_observation_dates($row['observacion'] ?? '');
+                                    $fechaSugerida = count($fechasObs) === 1 ? $fechasObs[0] : '';
+                                }
                             ?>
                                 <tr data-combustible-row
                                     data-search="<?= comb_h(strtolower($searchBlob)) ?>"
                                     data-tipo="<?= comb_h($tipoRow) ?>"
                                     data-producto-id="<?= (int)$row['id_producto'] ?>"
                                     data-grifo-id="<?= (int)$row['id_grifo'] ?>"
+                                    <?php if ($canAddEmision): ?>
+                                        data-dia-registro="<?= comb_h(comb_valid_date(substr((string)$row['fecha'], 0, 10), '')) ?>"
+                                        data-dia-observacion="<?= comb_h($fechaSugerida) ?>"
+                                        <?= count($fechasObs) > 1 ? 'data-varias-fechas' : '' ?>
+                                        data-hora-emision="<?= comb_h($horaVisible) ?>"
+                                    <?php endif; ?>
                                     data-fecha-emision="<?= comb_h($fechaEmision) ?>"
                                     data-cantidad="<?= comb_h((string)($row['cantidad'] ?? 0)) ?>"
                                     data-monto="<?= comb_h((string)($row['monto'] ?? 0)) ?>">
@@ -1083,7 +1119,6 @@ require_once __DIR__ . '/../layout/content_n360.php';
                                     <td class="comb-emision-cell" data-comb-export-text="<?= comb_h($emisionDisplay) ?>">
                                         <span><?= comb_h($fechaVisible) ?><?php if ($horaVisible !== ''): ?> <span class="comb-emision-time"><?= comb_h($horaVisible) ?></span><?php endif; ?></span>
                                         <?php if ($agregarFecha): ?>
-                                            <?php $fechaSugerida = comb_suggested_emission_date($row['observacion'] ?? ''); ?>
                                             <?php if ($fechaSugerida !== ''): ?>
                                                 <?php $fechaSugeridaDisplay = date('d/m/Y', strtotime($fechaSugerida)); ?>
                                                 <button type="button" class="comb-emision-add comb-emision-suggest"
@@ -1103,7 +1138,12 @@ require_once __DIR__ . '/../layout/content_n360.php';
                                             </button>
                                         <?php endif; ?>
                                     </td>
-                                    <td><?= comb_observacion_html($row['observacion'] ?? '') ?></td>
+                                    <td>
+                                        <span data-comb-obs-text><?= comb_observacion_html($row['observacion'] ?? '') ?></span>
+                                        <?php if ($canAddEmision): ?>
+                                            <div class="comb-date-check" data-comb-date-check></div>
+                                        <?php endif; ?>
+                                    </td>
                                     <td class="comb-classification-cell" data-comb-classification-column hidden>
                                         <span class="comb-classification comb-classification--<?= comb_h($clasificacion['class']) ?>"><?= comb_h($clasificacion['label']) ?></span>
                                     </td>
@@ -1581,7 +1621,7 @@ window.N360_NOTA_PDF_CONFIG = {
 <script src="<?= n360_asset('assets/js/formatos/notas/n360_nota_abastecimiento.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/nota_pdf_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/combustible_apuntes_n360.js?apuntes=2') ?>"></script>
-<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1&orden-vdc=11') ?>"></script>
+<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1&orden-vdc=11&comparar-fechas=2') ?>"></script>
 <script src="<?= n360_asset('assets/js/sidebar_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/header_n360.js') ?>"></script>
 </body>
