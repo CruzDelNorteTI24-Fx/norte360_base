@@ -815,7 +815,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
     <link rel="stylesheet" href="<?= n360_asset('assets/css/footer_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/content_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/inventario_stock_n360.css') ?>">
-    <link rel="stylesheet" href="<?= n360_asset('assets/css/combustible_historial_n360.css?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&apuntes=1&sugerencia-emision=1&consolidado-duenos=2&excel-emision=1&saldos=2') ?>">
+    <link rel="stylesheet" href="<?= n360_asset('assets/css/combustible_historial_n360.css?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&apuntes=1&sugerencia-emision=1&consolidado-duenos=2&excel-emision=1&saldos=3') ?>">
 </head>
 <body>
 <?php n360_render_sidebar(); ?>
@@ -1214,7 +1214,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
     <header class="comb-emision-dialog__head">
         <div>
             <h2 id="combResumenTitle">Saldos y movimientos por fecha de emisión</h2>
-            <p>Entradas y salidas visibles en la tabla del historial</p>
+            <p data-comb-resumen-status role="status"></p>
         </div>
         <button type="button" class="comb-emision-close" data-comb-resumen-close aria-label="Cerrar resumen">
             <i class="bi bi-x-lg" aria-hidden="true"></i>
@@ -1243,71 +1243,89 @@ require_once __DIR__ . '/../layout/content_n360.php';
             <legend>Clasificación</legend>
             <div class="comb-resumen-clasificaciones__opciones" data-comb-resumen-clasificaciones-opciones></div>
         </fieldset>
+        <label class="stock-check">
+            <input type="checkbox" data-comb-resumen-orden-vdc autocomplete="off">
+            <span>Mostrar saldos entre entradas por hora y VDC</span>
+        </label>
     </div>
-    <label class="stock-check mt-2">
-        <input type="checkbox" data-comb-resumen-orden-vdc autocomplete="off">
-        <span>Mostrar saldos entre entradas por hora y VDC</span>
-    </label>
-    <p class="small text-muted mt-1 mb-0" data-comb-resumen-nota-vdc hidden>
-        Saldo final = saldo inicial + entradas − todas las salidas seleccionadas. Cada producto, unidad y grifo empieza en 0.000.
-        Solo se acumulan los movimientos visibles con fecha de emisión.
-    </p>
     <?php if (count($rows) >= 3000): ?>
         <p class="comb-resumen-limit" data-comb-resumen-limit>
             El historial alcanzó el límite de 3 000 filas. Acota las fechas para incluir todos los movimientos del período.
         </p>
     <?php endif; ?>
-    <p class="comb-resumen-status" data-comb-resumen-status role="status"></p>
     <p class="comb-resumen-status" data-comb-resumen-error role="alert" hidden></p>
     <div class="comb-resumen-grid">
         <details class="comb-resumen-saldos" data-comb-resumen-saldos hidden open>
             <summary id="combResumenSaldos">
                 <i class="bi bi-receipt" aria-hidden="true"></i>
-                Saldos por período
+                Kardex por emisión
                 <span class="comb-resumen-cuenta" aria-live="polite"></span>
             </summary>
+            <div class="comb-kardex-totales" data-comb-kardex-totales></div>
             <div class="comb-periodos-filtro">
                 <input type="search" class="form-control form-control-sm" data-comb-buscar-periodo
                        aria-label="Buscar en los períodos" aria-describedby="combAyudaPeriodos"
-                       placeholder="Factura, entrada, VDC, placa o nota" autocomplete="off">
-                <span id="combAyudaPeriodos">Abre una fila para ver sus movimientos y el cierre. La búsqueda solo filtra esta vista.</span>
+                       placeholder="Buscar factura, movimiento, VDC, placa o nota" autocomplete="off">
+                <span id="combAyudaPeriodos">La búsqueda solo filtra esta vista.</span>
             </div>
-            <div class="stock-table-wrap comb-resumen-wrap">
-                <table class="stock-table" aria-labelledby="combResumenSaldos">
+            <div class="comb-kardex-scroll" tabindex="0" role="region" aria-labelledby="combResumenSaldos">
+                <table class="comb-kardex" aria-labelledby="combResumenSaldos">
                     <thead>
                         <tr>
-                            <th scope="col">Período y factura</th>
                             <th scope="col">Emisión</th>
-                            <th scope="col">Producto y grifo</th>
-                            <th scope="col">Und.</th>
-                            <th scope="col" class="stock-num">Saldo inicial</th>
-                            <th scope="col" class="stock-num">Entradas</th>
-                            <th scope="col" class="stock-num">Salidas</th>
-                            <th scope="col" class="stock-num">Diferencia</th>
-                            <th scope="col" class="stock-num">Saldo final</th>
+                            <th scope="col">Movimiento</th>
+                            <th scope="col">Referencia</th>
+                            <th scope="col" class="stock-num">Entrada</th>
+                            <th scope="col" class="stock-num">Salida</th>
+                            <th scope="col" class="stock-num">Saldo</th>
+                            <th scope="col" class="stock-num">Importe (S/)</th>
                         </tr>
                     </thead>
                     <tbody></tbody>
                 </table>
+                <p class="comb-periodos-vacio" hidden>No hay períodos que coincidan con los filtros y la búsqueda.</p>
             </div>
         </details>
-        <?php foreach (['ENTRADA' => 'Entradas', 'SALIDA' => 'Salidas'] as $tipoResumen => $tituloResumen): ?>
-            <details data-comb-resumen-panel="<?= $tipoResumen ?>" open>
-                <summary id="combResumen<?= $tipoResumen ?>">
-                    <i class="bi <?= $tipoResumen === 'ENTRADA' ? 'bi-arrow-down-left' : 'bi-arrow-up-right' ?>" aria-hidden="true"></i>
-                    <?= $tituloResumen ?>
+        <aside class="comb-resumen-lateral" aria-label="Resúmenes de movimientos">
+            <?php foreach (['ENTRADA' => 'Entradas', 'SALIDA' => 'Salidas'] as $tipoResumen => $tituloResumen): ?>
+                <details data-comb-resumen-panel="<?= $tipoResumen ?>" open>
+                    <summary id="combResumen<?= $tipoResumen ?>">
+                        <i class="bi <?= $tipoResumen === 'ENTRADA' ? 'bi-arrow-down-left' : 'bi-arrow-up-right' ?>" aria-hidden="true"></i>
+                        <?= $tituloResumen ?>
+                        <span class="comb-resumen-cuenta"></span>
+                    </summary>
+                    <div class="stock-table-wrap comb-resumen-wrap">
+                        <table class="stock-table" aria-labelledby="combResumen<?= $tipoResumen ?>">
+                            <thead>
+                                <tr>
+                                    <th scope="col" title="Fecha de emisión">Emisión</th>
+                                    <th scope="col">Producto</th>
+                                    <th scope="col" data-comb-resumen-clasificacion-col hidden>Clasificación</th>
+                                    <th scope="col">Und.</th>
+                                    <th scope="col" class="stock-num" title="Movimientos">Mov.</th>
+                                    <th scope="col" class="stock-num">Cantidad</th>
+                                    <th scope="col" class="stock-num">Importe (S/)</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </details>
+            <?php endforeach; ?>
+            <details class="comb-resumen-duenos" data-comb-resumen-duenos hidden>
+                <summary id="combResumenDuenos">
+                    <i class="bi bi-people" aria-hidden="true"></i>
+                    Consolidado por dueño
                     <span class="comb-resumen-cuenta"></span>
                 </summary>
                 <div class="stock-table-wrap comb-resumen-wrap">
-                    <table class="stock-table" aria-labelledby="combResumen<?= $tipoResumen ?>">
+                    <table class="stock-table" aria-labelledby="combResumenDuenos">
                         <thead>
                             <tr>
-                                <th scope="col">Fecha de emisión</th>
-                                <th scope="col">Producto</th>
+                                <th scope="col">Dueño</th>
                                 <th scope="col" data-comb-resumen-clasificacion-col hidden>Clasificación</th>
-                                <th scope="col">Und.</th>
-                                <th scope="col" class="stock-num">Movimientos</th>
-                                <th scope="col" class="stock-num">Cantidad</th>
+                                <th scope="col" class="stock-num" title="Movimientos">Mov.</th>
+                                <th scope="col" class="stock-num">Galones</th>
                                 <th scope="col" class="stock-num">Importe (S/)</th>
                             </tr>
                         </thead>
@@ -1315,28 +1333,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
                     </table>
                 </div>
             </details>
-        <?php endforeach; ?>
-        <details class="comb-resumen-duenos" data-comb-resumen-duenos hidden>
-            <summary id="combResumenDuenos">
-                <i class="bi bi-people" aria-hidden="true"></i>
-                Consolidado por dueño
-                <span class="comb-resumen-cuenta"></span>
-            </summary>
-            <div class="stock-table-wrap comb-resumen-wrap">
-                <table class="stock-table" aria-labelledby="combResumenDuenos">
-                    <thead>
-                        <tr>
-                            <th scope="col">Dueño</th>
-                            <th scope="col" data-comb-resumen-clasificacion-col hidden>Clasificación</th>
-                            <th scope="col" class="stock-num">Movimientos</th>
-                            <th scope="col" class="stock-num">Galones</th>
-                            <th scope="col" class="stock-num">Importe (S/)</th>
-                        </tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
-            </div>
-        </details>
+        </aside>
     </div>
 </dialog>
 
@@ -1584,7 +1581,7 @@ window.N360_NOTA_PDF_CONFIG = {
 <script src="<?= n360_asset('assets/js/formatos/notas/n360_nota_abastecimiento.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/nota_pdf_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/combustible_apuntes_n360.js?apuntes=2') ?>"></script>
-<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1&orden-vdc=10') ?>"></script>
+<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1&orden-vdc=11') ?>"></script>
 <script src="<?= n360_asset('assets/js/sidebar_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/header_n360.js') ?>"></script>
 </body>
