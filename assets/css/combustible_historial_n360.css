@@ -387,79 +387,426 @@ body:has(.comb-apuntes-dialog[open]) {
 }
 
 .comb-resumen-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
 }
 
-.comb-resumen-grid section {
+.comb-resumen-grid details {
     min-width: 0;
+    border: 1px solid #d6e2ef;
+    border-radius: 10px;
 }
 
-.comb-resumen-duenos,
-.comb-resumen-saldos {
-    grid-column: 1 / -1;
-}
-
-.comb-resumen-grid h3 {
-    margin: 0 0 6px;
-    font-size: 1rem;
+.comb-resumen-grid summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 9px;
+    color: #153954;
+    font-size: .94rem;
     font-weight: 800;
+    list-style: none;
+    cursor: pointer;
+}
+
+.comb-resumen-grid summary::-webkit-details-marker {
+    display: none;
+}
+
+.comb-resumen-grid details[open] > summary,
+.comb-resumen-grid summary:hover {
+    background: #eff5fa;
+}
+
+.comb-resumen-grid details[open] > summary {
+    border-radius: 9px 9px 0 0;
+}
+
+.comb-resumen-grid summary::after,
+.comb-periodo-fila button::before {
+    content: "";
+    display: inline-block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+}
+
+.comb-resumen-grid details[open] > summary::after,
+.comb-periodo-fila button[aria-expanded="true"]::before {
+    transform: rotate(45deg);
+}
+
+.comb-resumen-grid :is(summary, button, .comb-periodo-titulo):focus-visible {
+    outline: 2px solid #1475ae;
+    outline-offset: -2px;
+}
+
+.comb-resumen-cuenta {
+    margin-left: auto;
+    color: #54657a;
+    font-size: .79rem;
+    font-weight: 600;
 }
 
 .comb-resumen-wrap {
     max-height: 52dvh;
-    border: 1px solid #d6e2ef;
-    border-radius: 8px;
+    border-radius: 0 0 9px 9px;
 }
 
 .comb-resumen-wrap table {
-    min-width: 445px;
+    min-width: 540px;
 }
 
-.comb-resumen-dialog--clasificacion {
+.comb-resumen-wrap .stock-num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.comb-resumen-dialog--clasificacion,
+.comb-resumen-dialog:has(.comb-resumen-saldos:not([hidden])) {
     width: min(1280px, calc(100vw - 24px));
 }
 
-.comb-resumen-dialog--clasificacion .comb-resumen-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 570px), 1fr));
+.comb-periodos-filtro {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    padding: 10px 14px;
+    font-size: .8rem;
+    color: #54657a;
 }
 
-.comb-resumen-dialog--clasificacion .comb-resumen-wrap table {
-    min-width: 560px;
+.comb-periodos-filtro input {
+    max-width: 355px;
 }
 
-.comb-resumen-saldos .comb-resumen-wrap .stock-table {
-    min-width: 800px;
+.comb-resumen-saldos .comb-resumen-wrap {
+    max-height: 62dvh;
+}
+
+.comb-resumen-saldos .stock-table {
+    min-width: 890px;
 }
 
 .comb-resumen-saldos .stock-table :is(th, td) {
     padding: 8px;
     text-transform: none;
     line-height: 1.35;
-}
-
-.comb-resumen-saldos .stock-num {
-    text-align: right;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
+    font-size: .82rem;
 }
 
 .comb-resumen-saldos small {
     display: block;
     color: #54657a;
+    font-size: .77rem;
+    font-weight: 500;
 }
 
-.comb-resumen-saldos .stock-table td:last-child {
+.comb-periodo-fila {
+    cursor: pointer;
+    scroll-margin-top: 34px;
+}
+
+.comb-periodo-fila button {
+    position: relative;
+    padding: 3px 4px 3px 20px;
+    background: transparent;
+    color: #105c8a;
+    border: 0;
+    font-weight: 750;
+    text-align: left;
+}
+
+.comb-periodo-fila button::before {
+    position: absolute;
+    left: 3px;
+    top: calc(50% - 4px);
+}
+
+.comb-periodo-fila:has([aria-expanded="true"]) > td {
+    background: #e0ebf5;
+}
+
+.comb-resumen-saldos .comb-periodo-fila > td:last-child {
     background: #edf6f2;
     color: #08764f;
     font-weight: 800;
 }
 
-.comb-resumen-saldos .stock-table td.es-negativo {
+.comb-resumen-saldos .comb-periodo-fila > td.es-negativo,
+.comb-resumen-grid [data-comb-resumen-panel="SALIDA"] summary i,
+.comb-resumen-saldos .comb-periodo-detalle .es-salida {
     color: #b83227;
 }
 
-.comb-resumen-saldos .stock-table td.es-negativo:last-child {
+.comb-resumen-saldos .comb-periodo-fila > td.es-negativo:last-child,
+.comb-periodo-saldos div:last-child:has(.es-salida) {
     background: #fff0ed;
+}
+
+.comb-resumen-saldos .comb-periodo-detalle > td {
+    padding: 0 12px 12px;
+    background: #e0ebf5;
+}
+
+.comb-periodos-vacio td {
+    text-align: center;
+}
+
+.comb-periodo-detalle table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+.comb-periodo-detalle table th {
+    position: static;
+    font-weight: 700;
+    background: #284963;
+}
+
+/* Durante el desglose se fijan las columnas de movimientos en lugar de las de saldos. */
+.comb-resumen-saldos .stock-table:has(.comb-periodo-detalle:not([hidden])) > thead th {
+    position: static;
+}
+
+.comb-periodo-movs thead th {
+    position: sticky;
+}
+
+.comb-periodo-detalle .comb-periodo-movs td {
+    font-size: .78rem;
+    background: white;
+}
+
+.comb-periodo-movs tr:nth-child(odd) td {
+    background: #f5f8fc;
+}
+
+.comb-periodo-movs :is(td:first-child, th:nth-last-child(-n+2)) {
+    white-space: nowrap;
+}
+
+.comb-periodo-movs th:nth-last-child(-n+2) {
+    text-align: right;
+}
+
+.comb-periodo-movs td:nth-child(6) {
+    width: 34%;
+    overflow-wrap: anywhere;
+}
+
+.comb-resumen-saldos .es-sin-hora {
+    color: #99450c;
+}
+
+.comb-resumen-grid [data-comb-resumen-panel="ENTRADA"] summary i,
+.comb-resumen-saldos .comb-periodo-detalle .es-entrada {
+    color: #08764f;
+}
+
+.comb-periodo-movs td:nth-child(3),
+.comb-periodo-titulo,
+.comb-periodo-conceptos {
+    font-weight: 700;
+}
+
+.comb-periodo-titulo {
+    padding: 10px 8px;
+}
+
+.comb-periodo-conceptos :is(th, td):is(:nth-child(2), :nth-child(3)) {
+    text-align: center;
+    width: 22%;
+}
+
+.comb-periodo-conceptos :is(th, td):first-child {
+    width: 39%;
+}
+
+.comb-periodo-conceptos :is(th, td):last-child,
+.comb-periodo-conceptos td span {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.comb-periodo-conceptos td span {
+    display: inline-block;
+    min-width: 3ch;
+}
+
+.comb-periodo-conceptos td:nth-child(2) span {
+    min-width: 9ch;
+}
+
+.comb-periodo-conceptos thead th {
+    background: #eff4f9;
+    color: #455a6e;
+}
+
+.comb-periodo-conceptos tbody tr td {
+    color: inherit;
+    background: #fafcfe;
+}
+
+.comb-periodo-conceptos .es-desglose {
+    font-weight: 500;
+}
+
+.comb-periodo-detalle .es-desglose td:first-child {
+    padding-left: 28px;
+}
+
+.comb-periodo-saldos {
+    display: flex;
+    text-align: center;
+    background: #eff4f9;
+    font-weight: 650;
+    color: #455a6e;
+}
+
+.comb-periodo-saldos div {
+    flex: 1;
+    padding: 10px;
+}
+
+.comb-periodo-saldos strong {
+    display: block;
+    color: #08764f;
+    font-size: 1rem;
+    margin-top: 3px;
+}
+
+.comb-periodo-saldos span {
+    align-self: center;
+    font-size: 1rem;
+}
+
+.comb-periodo-saldos div:first-child:nth-last-child(5) strong {
+    color: #122a40;
+}
+
+.comb-periodo-saldos div:nth-child(5) {
+    background: #e4f5ed;
+}
+
+.comb-periodo-barra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 0;
+    font-weight: 700;
+}
+
+.comb-periodo-detalle button {
+    display: block;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 5px;
+    color: #105c8a;
+    background: #fff;
+    font-weight: 700;
+}
+
+.comb-periodo-cerrar {
+    margin: 8px 0 0 auto;
+}
+
+@media (max-width: 960px) {
+    .comb-resumen-saldos .stock-table,
+    .comb-resumen-saldos .stock-table > tbody,
+    .comb-periodo-detalle:not([hidden]),
+    .comb-periodo-detalle > td {
+        display: block;
+        min-width: 0;
+    }
+
+    .comb-resumen-saldos .stock-table > thead {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+    }
+
+    .comb-periodo-fila:not([hidden]) {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        border-top: 2px solid #d6e2ef;
+        scroll-margin-top: 0;
+    }
+
+    .comb-periodo-fila > td {
+        grid-column: span 3;
+    }
+
+    .comb-periodo-fila > td:nth-child(2),
+    .comb-periodo-fila > td:nth-child(4) {
+        text-align: right;
+    }
+
+    .comb-periodo-fila > td:nth-child(3) {
+        grid-column: span 5;
+    }
+
+    .comb-periodo-fila > td:nth-child(4) {
+        grid-column: span 1;
+    }
+
+    .comb-periodo-fila > td:is(:nth-child(5), :nth-child(8), :nth-child(9)) {
+        grid-column: span 2;
+        grid-row: 4;
+    }
+
+    .comb-resumen-saldos .comb-periodo-fila .stock-num {
+        padding: 6px 3px;
+        text-align: center;
+        font-size: .78rem;
+    }
+
+    .comb-periodo-fila .stock-num::before {
+        display: block;
+        content: attr(data-columna);
+        color: #54657a;
+        font-size: .7rem;
+    }
+
+    .comb-periodo-tabla {
+        overflow-x: auto;
+    }
+
+    .comb-periodo-tabla .comb-periodo-movs {
+        min-width: 800px;
+    }
+
+    .comb-periodo-saldos {
+        flex-direction: column;
+    }
+
+    .comb-periodo-saldos div {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 5px;
+        text-align: left;
+        padding: 8px;
+    }
+
+    .comb-periodo-saldos span {
+        display: none;
+    }
+
+    .comb-periodo-saldos strong {
+        margin: 0;
+        white-space: nowrap;
+        font-size: .85rem;
+    }
 }
 
 .comb-resumen-wrap .stock-table .comb-resumen-fila--mes td {

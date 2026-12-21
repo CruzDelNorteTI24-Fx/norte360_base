@@ -815,7 +815,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
     <link rel="stylesheet" href="<?= n360_asset('assets/css/footer_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/content_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/inventario_stock_n360.css') ?>">
-    <link rel="stylesheet" href="<?= n360_asset('assets/css/combustible_historial_n360.css?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&apuntes=1&sugerencia-emision=1&consolidado-duenos=2&excel-emision=1&saldos=1') ?>">
+    <link rel="stylesheet" href="<?= n360_asset('assets/css/combustible_historial_n360.css?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&apuntes=1&sugerencia-emision=1&consolidado-duenos=2&excel-emision=1&saldos=2') ?>">
 </head>
 <body>
 <?php n360_render_sidebar(); ?>
@@ -1260,13 +1260,24 @@ require_once __DIR__ . '/../layout/content_n360.php';
     <p class="comb-resumen-status" data-comb-resumen-status role="status"></p>
     <p class="comb-resumen-status" data-comb-resumen-error role="alert" hidden></p>
     <div class="comb-resumen-grid">
-        <section class="comb-resumen-saldos" data-comb-resumen-saldos aria-labelledby="combResumenSaldos" hidden>
-            <h3 id="combResumenSaldos">Saldos por período</h3>
+        <details class="comb-resumen-saldos" data-comb-resumen-saldos hidden open>
+            <summary id="combResumenSaldos">
+                <i class="bi bi-receipt" aria-hidden="true"></i>
+                Saldos por período
+                <span class="comb-resumen-cuenta" aria-live="polite"></span>
+            </summary>
+            <div class="comb-periodos-filtro">
+                <input type="search" class="form-control form-control-sm" data-comb-buscar-periodo
+                       aria-label="Buscar en los períodos" aria-describedby="combAyudaPeriodos"
+                       placeholder="Factura, entrada, VDC, placa o nota" autocomplete="off">
+                <span id="combAyudaPeriodos">Abre una fila para ver sus movimientos y el cierre. La búsqueda solo filtra esta vista.</span>
+            </div>
             <div class="stock-table-wrap comb-resumen-wrap">
                 <table class="stock-table" aria-labelledby="combResumenSaldos">
                     <thead>
                         <tr>
                             <th scope="col">Período y factura</th>
+                            <th scope="col">Emisión</th>
                             <th scope="col">Producto y grifo</th>
                             <th scope="col">Und.</th>
                             <th scope="col" class="stock-num">Saldo inicial</th>
@@ -1279,10 +1290,14 @@ require_once __DIR__ . '/../layout/content_n360.php';
                     <tbody></tbody>
                 </table>
             </div>
-        </section>
+        </details>
         <?php foreach (['ENTRADA' => 'Entradas', 'SALIDA' => 'Salidas'] as $tipoResumen => $tituloResumen): ?>
-            <section data-comb-resumen-panel="<?= $tipoResumen ?>" aria-labelledby="combResumen<?= $tipoResumen ?>">
-                <h3 id="combResumen<?= $tipoResumen ?>"><?= $tituloResumen ?></h3>
+            <details data-comb-resumen-panel="<?= $tipoResumen ?>" open>
+                <summary id="combResumen<?= $tipoResumen ?>">
+                    <i class="bi <?= $tipoResumen === 'ENTRADA' ? 'bi-arrow-down-left' : 'bi-arrow-up-right' ?>" aria-hidden="true"></i>
+                    <?= $tituloResumen ?>
+                    <span class="comb-resumen-cuenta"></span>
+                </summary>
                 <div class="stock-table-wrap comb-resumen-wrap">
                     <table class="stock-table" aria-labelledby="combResumen<?= $tipoResumen ?>">
                         <thead>
@@ -1299,10 +1314,14 @@ require_once __DIR__ . '/../layout/content_n360.php';
                         <tbody></tbody>
                     </table>
                 </div>
-            </section>
+            </details>
         <?php endforeach; ?>
-        <section class="comb-resumen-duenos" data-comb-resumen-duenos aria-labelledby="combResumenDuenos" hidden>
-            <h3 id="combResumenDuenos">Consolidado por dueño</h3>
+        <details class="comb-resumen-duenos" data-comb-resumen-duenos hidden>
+            <summary id="combResumenDuenos">
+                <i class="bi bi-people" aria-hidden="true"></i>
+                Consolidado por dueño
+                <span class="comb-resumen-cuenta"></span>
+            </summary>
             <div class="stock-table-wrap comb-resumen-wrap">
                 <table class="stock-table" aria-labelledby="combResumenDuenos">
                     <thead>
@@ -1317,7 +1336,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
                     <tbody></tbody>
                 </table>
             </div>
-        </section>
+        </details>
     </div>
 </dialog>
 
@@ -1565,7 +1584,7 @@ window.N360_NOTA_PDF_CONFIG = {
 <script src="<?= n360_asset('assets/js/formatos/notas/n360_nota_abastecimiento.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/nota_pdf_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/combustible_apuntes_n360.js?apuntes=2') ?>"></script>
-<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1&orden-vdc=9') ?>"></script>
+<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1&orden-vdc=10') ?>"></script>
 <script src="<?= n360_asset('assets/js/sidebar_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/header_n360.js') ?>"></script>
 </body>
