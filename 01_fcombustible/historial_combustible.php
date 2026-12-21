@@ -838,7 +838,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
                     <i class="bi bi-journal-text" aria-hidden="true"></i> Apuntes
                 </button>
                 <button type="button" class="stock-btn stock-btn--soft" data-comb-resumen-open aria-haspopup="dialog">
-                    <i class="bi bi-calendar2-week" aria-hidden="true"></i> Resumen por emisión
+                    <i class="bi bi-calendar2-week" aria-hidden="true"></i> Saldos por emisión
                 </button>
                 <button type="button" class="stock-btn stock-btn--primary" data-combustible-export-pdf>
                     <i class="bi bi-file-earmark-pdf"></i> Descargar PDF
@@ -1213,7 +1213,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
 <dialog class="comb-emision-dialog comb-resumen-dialog" data-comb-resumen aria-labelledby="combResumenTitle">
     <header class="comb-emision-dialog__head">
         <div>
-            <h2 id="combResumenTitle">Resumen por fecha de emisión</h2>
+            <h2 id="combResumenTitle">Saldos y movimientos por fecha de emisión</h2>
             <p>Entradas y salidas visibles en la tabla del historial</p>
         </div>
         <button type="button" class="comb-emision-close" data-comb-resumen-close aria-label="Cerrar resumen">
@@ -1246,7 +1246,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
     </div>
     <label class="stock-check mt-2">
         <input type="checkbox" data-comb-resumen-orden-vdc autocomplete="off">
-        <span>PDF y Excel por fecha de emisión, hora y VDC con subtotales entre entradas</span>
+        <span>Mostrar saldos entre entradas por hora y VDC</span>
     </label>
     <p class="small text-muted mt-1 mb-0" data-comb-resumen-nota-vdc hidden>
         Saldo final = saldo inicial + entradas − todas las salidas seleccionadas. Cada producto, unidad y grifo empieza en 0.000.
