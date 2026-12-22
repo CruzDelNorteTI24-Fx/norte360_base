@@ -105,6 +105,10 @@ function n360_ap_view_catalog(): array {
         'module' => 4,
         'desc' => 'Validar e importar comprobantes desde Peajes. Requiere lectura/escritura.',
     ];
+    foreach (MNT_PERMISOS as $code => $title) {
+        $catalog[$code] = ['title' => $title, 'module' => 8,
+            'desc' => $code === 'm-ver' ? 'Consulta y exportación.' : 'Permite consulta. Para modificar requiere escritura.'];
+    }
     ksort($catalog);
     return $catalog;
 }

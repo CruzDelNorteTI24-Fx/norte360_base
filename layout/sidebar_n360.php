@@ -3,6 +3,8 @@ if (!defined('N360_LAYOUT')) {
     exit('Acceso no permitido.');
 }
 
+require_once __DIR__ . '/../07_mantenimientocdn/includes/acceso.php';
+
 function n360_base_url(string $path = ''): string {
     $base = defined('N360_BASE_URL') ? N360_BASE_URL : './';
     return rtrim($base, '/') . '/' . ltrim($path, '/');
@@ -69,6 +71,12 @@ function n360_puede_item(array $item): bool {
     }
 
     if (!empty($item['vistas'])) {
+        if (!empty($item['vista_en_modulo'])) {
+            foreach ($item['vistas'] as $vista) {
+                if (n360_puede_vista_en_modulo((int)$item['modulo'], $vista)) return true;
+            }
+            return false;
+        }
         return n360_puede_alguna_vista((array)$item['vistas']);
     }
 
@@ -401,6 +409,7 @@ function n360_menu_config(): array {
                     ],
                 ]
             ],
+            mnt_menu(),
             [
                 'id' => 'inventario',
                 'titulo' => 'Inventario',

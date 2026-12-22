@@ -212,10 +212,19 @@ if ($resPermiso->num_rows <= 0) {
 
 $permisos = [];
 $vistas = [];
+require_once __DIR__ . '/../07_mantenimientocdn/includes/acceso.php';
+$_SESSION['mnt_escritura'] = [];
+$accesoMantenimiento = false;
 
 while ($permiso = $resPermiso->fetch_assoc()) {
     $permisos[] = $permiso['id_modulo'];
     $vistas[] = $permiso['vista_redirect'];
+    if ((int)$permiso['id_modulo'] === 8 && isset(MNT_PERMISOS[$permiso['vista_redirect']])) {
+        $accesoMantenimiento = true;
+        if (in_array($permiso['tipo_permiso'], ['escritura', 'lectura/escritura'], true)) {
+            $_SESSION['mnt_escritura'][$permiso['vista_redirect']] = true;
+        }
+    }
     if ((int)$permiso['id_modulo'] === 12 && $permiso['vista_redirect'] === 'conta-banco-nacion'
         && $permiso['tipo_permiso'] === 'lectura/escritura') {
         $_SESSION['conta_bn_puede_importar'] = true;
@@ -323,5 +332,9 @@ foreach ($permisos as $index => $modulo) {
     }
 }
 
+if ($accesoMantenimiento) {
+    header('Location: ../07_mantenimientocdn/index.php');
+    exit();
+}
 header('Location: none_permisos.php');
 exit();

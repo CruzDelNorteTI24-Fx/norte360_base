@@ -1025,6 +1025,14 @@ function alm_action_save_salida(mysqli $conn): void {
     if ($salidaOriginId === 4) {
         $actaId = alm_save_rrhh_acta_uniformes($conn, $notaId, $userId, $payload, $preparedItems, $entregado);
     }
+    if (isset($payload['mant_corr_id'])) {
+        if ($salidaOriginId !== 1 || !$placaId || !filter_var($payload['mant_corr_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])) {
+            throw new InvalidArgumentException('Origen o unidad incompatible con Mantenimiento.');
+        }
+        if (!defined('N360_LAYOUT')) define('N360_LAYOUT', true);
+        require_once __DIR__ . '/../07_mantenimientocdn/includes/salida.php';
+        mnt_enlazar_salida($conn, (int)$payload['mant_corr_id'], (int)$placaId, $notaId);
+    }
 
     $conn->commit();
 

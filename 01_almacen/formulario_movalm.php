@@ -83,6 +83,17 @@ if (!isset($conn) || !($conn instanceof mysqli) || $conn->connect_error) {
 
 $conn->set_charset('utf8mb4');
 
+$mntSalida = null;
+if ($registerContext === 'almacen' && isset($_GET['mnt'])) {
+    require_once __DIR__ . '/../07_mantenimientocdn/includes/salida.php';
+    try {
+        $mntSalida = mnt_contexto_salida($conn, (int)filter_input(INPUT_GET, 'mnt', FILTER_VALIDATE_INT));
+    } catch (Throwable $error) {
+        http_response_code(409);
+        exit('No se puede abrir la salida de este mantenimiento. Revisa tus permisos, el estado y la nota vinculada.');
+    }
+}
+
 function alm_page_h($value): string {
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 }
@@ -520,6 +531,7 @@ $originSpaceLabel = '(' . $originSpaceCode . ') ' . $originSpaceName;
 <?php n360_render_footer(); ?>
 
 <script>
+window.N360_MNT_SALIDA = <?= json_encode($mntSalida, JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 window.N360_NOTA_PDF_CONFIG = {
     endpoint: '<?= alm_page_h(n360_base_url('php/nota_pdf_data.php')) ?>',
     userName: <?= json_encode((string)($_SESSION['usuario'] ?? ''), JSON_UNESCAPED_UNICODE) ?>,
@@ -550,7 +562,7 @@ window.N360_RRHH_ACTA_PDF_CONFIG = {
 <script src="<?= n360_asset('assets/js/dialog_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/barcode_n360.js?etiqueta=3') ?>"></script>
 <script src="<?= n360_asset('assets/js/activos_ubicacion_n360.js?ubicacion=7') ?>"></script>
-<script src="<?= n360_asset('assets/js/almacen_movimiento_n360.js?ubicacion=4&etiqueta=4') ?>"></script>
+<script src="<?= n360_asset('assets/js/almacen_movimiento_n360.js?ubicacion=4&etiqueta=4&mnt=1') ?>"></script>
 <script src="<?= n360_asset('assets/js/product_create_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/header_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/sidebar_n360.js') ?>"></script>

@@ -9,6 +9,7 @@
   const canEditPrices = page.dataset.canEditPrices === '1';
   const isAdmin = page.dataset.isAdmin === '1';
   const originId = page.dataset.originId || '1';
+  const mantenimiento = window.N360_MNT_SALIDA;
   const originLabel = page.dataset.originLabel || 'ALMACEN (ALM)';
   const isAccountingOrigin = String(originId) === '12';
   const assetLocation = window.N360AssetLocation;
@@ -715,6 +716,7 @@
 
   function buildSalidaPayload(extra = {}) {
     return {
+      ...(mantenimiento ? { mant_corr_id: mantenimiento.id } : {}),
       orgn_id: originId,
       placa_id: state.salidaBusBlocked ? '' : ($('#almSalidaPlacaId')?.value || ''),
       bus_bloqueado: state.salidaBusBlocked ? 1 : 0,
@@ -1127,6 +1129,15 @@
   }
 
   function setSalidaBusBlocked(blocked) {
+    if (mantenimiento) {
+      state.salidaBusBlocked = false;
+      $('#almSalidaPlacaId').value = mantenimiento.bus;
+      $('#almSalidaBusInput').value = `${mantenimiento.numero} (${mantenimiento.placa})`;
+      $('#almSalidaBusInput').readOnly = true;
+      $('#almSalidaBlockBus').disabled = true;
+      $('#almSalidaMotivo').value ||= 'Mantenimiento ' + mantenimiento.codigo;
+      return;
+    }
     state.salidaBusBlocked = Boolean(blocked);
     const field = $('#almSalidaBusField');
     const input = $('#almSalidaBusInput');
@@ -1256,7 +1267,7 @@
     state.selectedSalida = null;
     state.salidaItems = [];
     const hiddenBus = $('#almSalidaPlacaId');
-    if (hiddenBus) hiddenBus.value = '';
+    if (hiddenBus && !mantenimiento) hiddenBus.value = '';
     const suggest = $('#almSalidaBusSuggest');
     if (suggest) {
       suggest.hidden = true;
@@ -1492,6 +1503,10 @@
         ? `\nGuardado OK, pero revisa descarga de ${downloadWarnings.join(' / ')}.`
         : '';
       await alertBox(`Salida registrada correctamente.\nNota: ${data.nota_codigo || data.nota_id}${warningText}`, downloadWarnings.length ? 'warning' : 'success', 'Salida guardada');
+      if (mantenimiento) {
+        window.location.replace('../07_mantenimientocdn/en_proceso.php');
+        return;
+      }
       window.location.reload();
     } catch (error) {
       await alertBox(error.message, 'error');
@@ -1503,4 +1518,5 @@
   renderSelectedProduct('entrada', null);
   renderSelectedProduct('salida', null);
   renderSalidaItems();
+  if (mantenimiento) $('#almOpenSalida')?.click();
 })();

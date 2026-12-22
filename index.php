@@ -929,6 +929,16 @@ if (n360_puede_modulo(5)) {
   </div>';
 }
 
+if (mnt_consulta()) {
+  echo '
+  <div class="product-card">
+    <img src="img/icons/mantenimiento.png" alt="">
+    <h4>Mantenimiento</h4>
+    <p>Programación, taller e historial de unidades</p>
+    <a href="07_mantenimientocdn/index.php" class="btn-validar">Ingresar</a>
+  </div>';
+}
+
 if (n360_puede_modulo(3)) {
   echo '
   <div class="product-card">
