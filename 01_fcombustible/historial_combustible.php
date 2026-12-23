@@ -812,7 +812,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
     <link rel="stylesheet" href="<?= n360_asset('assets/css/footer_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/content_n360.css') ?>">
     <link rel="stylesheet" href="<?= n360_asset('assets/css/inventario_stock_n360.css') ?>">
-    <link rel="stylesheet" href="<?= n360_asset('assets/css/combustible_historial_n360.css?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&apuntes=1&sugerencia-emision=1&consolidado-duenos=2&excel-emision=1&saldos=3&comparar-fechas=2') ?>">
+    <link rel="stylesheet" href="<?= n360_asset('assets/css/combustible_historial_n360.css?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&apuntes=1&sugerencia-emision=1&consolidado-duenos=2&excel-emision=1&saldos=3&comparar-fechas=2&kardex=1') ?>">
 </head>
 <body>
 <?php n360_render_sidebar(); ?>
@@ -833,9 +833,6 @@ require_once __DIR__ . '/../layout/content_n360.php';
             <div class="stock-hero-actions comb-hero-actions">
                 <button type="button" class="stock-btn stock-btn--soft" data-comb-apuntes-open aria-haspopup="dialog">
                     <i class="bi bi-journal-text" aria-hidden="true"></i> Apuntes
-                </button>
-                <button type="button" class="stock-btn stock-btn--soft" data-comb-resumen-open aria-haspopup="dialog">
-                    <i class="bi bi-calendar2-week" aria-hidden="true"></i> Saldos por emisión
                 </button>
                 <button type="button" class="stock-btn stock-btn--primary" data-combustible-export-pdf>
                     <i class="bi bi-file-earmark-pdf"></i> Descargar PDF
@@ -926,7 +923,9 @@ require_once __DIR__ . '/../layout/content_n360.php';
                 <select name="producto">
                     <option value="TODOS">TODOS</option>
                     <?php foreach ($productos as $p): ?>
-                        <option value="<?= (int)$p['clm_alm_producto_id'] ?>" <?= $producto !== 'TODOS' && (int)$producto === (int)$p['clm_alm_producto_id'] ? 'selected' : '' ?>>
+                        <option value="<?= (int)$p['clm_alm_producto_id'] ?>"
+                                data-comb-codigo="<?= comb_h(trim((string)($p['clm_alm_producto_codigo'] ?? ''))) ?>"
+                                <?= $producto !== 'TODOS' && (int)$producto === (int)$p['clm_alm_producto_id'] ? 'selected' : '' ?>>
                             <?= comb_h(($p['clm_alm_producto_codigo'] ?? '') . ' - ' . ($p['clm_alm_producto_NOMBRE'] ?? '')) ?>
                         </option>
                     <?php endforeach; ?>
@@ -967,6 +966,23 @@ require_once __DIR__ . '/../layout/content_n360.php';
                 <a class="stock-btn stock-btn--soft" href="historial_combustible.php"><i class="bi bi-x-circle"></i> Limpiar</a>
             </div>
         </form>
+
+        <section class="comb-kardex-actions" aria-labelledby="combSaldosTitulo">
+            <div>
+                <h2 id="combSaldosTitulo">Saldos por emisión</h2>
+                <small>Con los filtros del historial</small>
+            </div>
+            <button type="button" class="comb-kardex-btn" data-comb-resumen-open="vdc" aria-haspopup="dialog" aria-controls="combResumen">
+                <i class="bi bi-calendar2-week" aria-hidden="true"></i>
+                <span><strong>Kardex VDC</strong><small>Fecha de emisión, hora y VDC</small></span>
+                <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="comb-kardex-btn" data-comb-resumen-open="registro" aria-haspopup="dialog" aria-controls="combResumen">
+                <i class="bi bi-clock-history" aria-hidden="true"></i>
+                <span><strong>Kardex de registro</strong><small>Fecha y hora de registro en el sistema</small></span>
+                <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            </button>
+        </section>
 
         <section class="stock-table-card comb-table-card">
             <header class="stock-table-head">
@@ -1079,6 +1095,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
                                 <tr data-combustible-row
                                     data-search="<?= comb_h(strtolower($searchBlob)) ?>"
                                     data-tipo="<?= comb_h($tipoRow) ?>"
+                                    data-fecha-registro="<?= comb_h((string)($row['fecha'] ?? '')) ?>"
                                     data-producto-id="<?= (int)$row['id_producto'] ?>"
                                     data-grifo-id="<?= (int)$row['id_grifo'] ?>"
                                     <?php if ($canAddEmision): ?>
@@ -1250,7 +1267,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
     JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE
 ) ?></script>
 
-<dialog class="comb-emision-dialog comb-resumen-dialog" data-comb-resumen aria-labelledby="combResumenTitle">
+<dialog id="combResumen" class="comb-emision-dialog comb-resumen-dialog" data-comb-resumen aria-labelledby="combResumenTitle">
     <header class="comb-emision-dialog__head">
         <div>
             <h2 id="combResumenTitle">Saldos y movimientos por fecha de emisión</h2>
@@ -1284,9 +1301,18 @@ require_once __DIR__ . '/../layout/content_n360.php';
             <div class="comb-resumen-clasificaciones__opciones" data-comb-resumen-clasificaciones-opciones></div>
         </fieldset>
         <label class="stock-check">
-            <input type="checkbox" data-comb-resumen-orden-vdc autocomplete="off">
-            <span>Mostrar saldos entre entradas por hora y VDC</span>
+            <input type="checkbox" data-comb-resumen-diario autocomplete="off">
+            <span>Solo resumen diario</span>
         </label>
+    </div>
+    <div class="comb-kardex-criterio" data-comb-criterio>
+        <p><strong>Orden del kardex</strong> <span data-comb-orden></span></p>
+        <details>
+            <summary>Filtros y saldo inicial <span data-comb-rangos></span></summary>
+            <p><strong>Historial</strong> <span data-comb-filtros></span></p>
+            <p><strong>Selección del modal</strong> <span data-comb-seleccion></span></p>
+            <p data-comb-apertura></p>
+        </details>
     </div>
     <?php if (count($rows) >= 3000): ?>
         <p class="comb-resumen-limit" data-comb-resumen-limit>
@@ -1298,7 +1324,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
         <details class="comb-resumen-saldos" data-comb-resumen-saldos hidden open>
             <summary id="combResumenSaldos">
                 <i class="bi bi-receipt" aria-hidden="true"></i>
-                Kardex por emisión
+                <span data-comb-kardex-titulo>Kardex por emisión</span>
                 <span class="comb-resumen-cuenta" aria-live="polite"></span>
             </summary>
             <div class="comb-kardex-totales" data-comb-kardex-totales></div>
@@ -1596,6 +1622,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
 <script>
 window.N360_COMBUSTIBLE_REPORT = {
     title: 'HISTORIAL DE COMBUSTIBLE',
+    hastaHoy: <?= json_encode(($hasta === '' || $hasta === $today) && ($hastaEmision === '' || $hastaEmision === $today)) ?>,
     includeDateChecks: <?= json_encode($canAddEmision) ?>,
     subtitle: 'Movimientos operativos por grifo',
     docCode: 'COM_RPT_HIST_COMB',
@@ -1622,7 +1649,7 @@ window.N360_NOTA_PDF_CONFIG = {
 <script src="<?= n360_asset('assets/js/formatos/notas/n360_nota_abastecimiento.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/nota_pdf_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/combustible_apuntes_n360.js?apuntes=2') ?>"></script>
-<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1&orden-vdc=11&comparar-fechas=2&excel-fechas=2') ?>"></script>
+<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1&orden-vdc=11&comparar-fechas=2&excel-fechas=2&kardex=1') ?>"></script>
 <script src="<?= n360_asset('assets/js/sidebar_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/header_n360.js') ?>"></script>
 </body>
