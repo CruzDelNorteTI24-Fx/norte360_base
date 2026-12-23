@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 504 145" fill="none" stroke="#b1e3ff" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <g id="wheel"><circle r="16"/><circle r="10.5"/><circle r="4"/>
+      <circle r="7.4" stroke-width="2.5" stroke-dasharray="1 4.8"/></g>
+    <pattern id="grille" width="5" height="4" patternUnits="userSpaceOnUse"><path d="M0 0h5"/></pattern>
+  </defs>
+  <g opacity=".45" stroke-width=".9">
+    <path d="M12 125h480M34 9v128M467 9v128M34 14h433M111 124v14m220-14v14m41-14v14m-261-4h261"/>
+    <path d="M39 11l-8 6m433 0 7-6M108 137l6-6m214 6 6-6m35 6 6-6"/>
+    <path stroke-dasharray="5 6" d="M12 73h480m-381-52v104m220-104v104m41-104v104"/>
+  </g>
+  <g stroke-width="1.7">
+    <path d="M35 107v-23l5-12-1-14 6-21q3-12 19-12h381q19 0 21 17v66l-9 4h-65a20 20 0 0 0-40-1h-1a20 20 0 0 0-40 1H131a20 20 0 0 0-40 0H46Z"/>
+    <path d="M48 39q1-9 18-9h372q15 0 19 6l4 15H45Zm-8 22 5-6h416v16H40m21-41v21m0 4v16m32-41v21m0 4v16m35-41v21m0 4v16m35-41v21m0 4v16m35-41v21m0 4v16m35-41v21m0 4v16m35-41v21m0 4v16m35-41v21m0 4v16m35-41v21m0 4v16m35-41v21m0 4v16m35-41v21m0 4v16m35-41v21m0 4v16"/>
+    <path d="M41 73h18v33H40m2-30h13v12H38m-3 11h12v4H35m28 4V75h23v32Zm4-28h15v15H67Zm24 0h124l85 9h86m-254 4h176v15H133m46-15v15m44-15v15m44-15v15m127-31h67v30h-64Z"/>
+    <path d="M464 78h-10v24h10m-74-30-21 7h-44L290 72M140 25l12-4h67l9 4m79 0 9-4h84l13 4M39 64H26v10h4v-6h9"/>
+    <rect x="400" y="80" width="48" height="21" fill="url(#grille)"/>
+    <use href="#wheel" x="111" y="109"/><use href="#wheel" x="331" y="109"/><use href="#wheel" x="372" y="109"/>
+  </g>
+</svg>

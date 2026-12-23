@@ -1596,6 +1596,7 @@ require_once __DIR__ . '/../layout/content_n360.php';
 <script>
 window.N360_COMBUSTIBLE_REPORT = {
     title: 'HISTORIAL DE COMBUSTIBLE',
+    includeDateChecks: <?= json_encode($canAddEmision) ?>,
     subtitle: 'Movimientos operativos por grifo',
     docCode: 'COM_RPT_HIST_COMB',
     period: <?= json_encode($periodoLabel, JSON_UNESCAPED_UNICODE) ?>,
@@ -1621,7 +1622,7 @@ window.N360_NOTA_PDF_CONFIG = {
 <script src="<?= n360_asset('assets/js/formatos/notas/n360_nota_abastecimiento.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/nota_pdf_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/combustible_apuntes_n360.js?apuntes=2') ?>"></script>
-<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1&orden-vdc=11&comparar-fechas=2') ?>"></script>
+<script src="<?= n360_asset('assets/js/combustible_historial_n360.js?emision=5&observacion=2&duenos=1&clasificacion=1&resumen=clasificacion&importe=2&apuntes=1&sugerencia-emision=1&detalle-clasificacion=1&consolidado-duenos=2&resaltado-pdf=1&excel-emision=1&orden-vdc=11&comparar-fechas=2&excel-fechas=2') ?>"></script>
 <script src="<?= n360_asset('assets/js/sidebar_n360.js') ?>"></script>
 <script src="<?= n360_asset('assets/js/header_n360.js') ?>"></script>
 </body>

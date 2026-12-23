@@ -60,7 +60,7 @@ const MNT_SELECT = 'SELECT p.clm_mant_prog_id AS id, p.clm_mant_prog_idplaca AS 
     p.clm_mant_prog_km_inprocess AS entrada, p.clm_mant_prog_fechahora_realizado AS fin,
     p.clm_mant_prog_km_final AS salida, p.clm_mant_prog_fechahora_anulado AS anulacion,
     p.clm_mant_prog_fecha_anterior AS anterior, p.clm_mant_prog_anulado AS anulado,
-    c.mant_corr_code AS codigo, c.mant_corr_notasalidaid AS nota,
+    c.mant_corr_code AS codigo, c.mant_corr_fecha AS fechaGrupo, c.mant_corr_notasalidaid AS nota,
     c.mant_corr_observacion AS observacionInicial, c.mant_corr_responsable AS encargado
     FROM tb_mant_programaciones p LEFT JOIN tb_mant_correlativo c
         ON c.mant_corr_id=p.clm_mant_prog_correlativo_id AND c.mant_corr_idplaca=p.clm_mant_prog_idplaca ';
@@ -68,8 +68,8 @@ const MNT_SELECT = 'SELECT p.clm_mant_prog_id AS id, p.clm_mant_prog_idplaca AS 
 function mnt_datos(mysqli $conn, string $page): array
 {
     mnt_validar_modulo($conn);
-    $today = date('Y-m-d');
-    $data = ['page' => $page, 'today' => $today, 'rows' => [], 'acts' => [],
+    $now = date('Y-m-d H:i:s');
+    $data = ['page' => $page, 'today' => substr($now, 0, 10), 'now' => $now, 'rows' => [], 'acts' => [],
         'buses' => mnt_query($conn, "SELECT clm_placas_id AS id, clm_placas_BUS AS numero,
             clm_placas_PLACA AS placa, (clm_placas_ESTADO='Activo') AS activo
             FROM tb_placas ORDER BY clm_placas_BUS,clm_placas_PLACA")];
