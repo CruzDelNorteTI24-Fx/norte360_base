@@ -424,6 +424,7 @@
     };
 
     const unidadesGalon = new Set(['gln', 'gal', 'galon', 'galones']);
+    const esUnidadGalon = (unidad) => unidadesGalon.has(normalize(unidad).replace(/\.$/, ''));
     const formatoCantidad = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
     const formatoImporte = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
     const formatoSoles = new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN', currencyDisplay: 'narrowSymbol' });
@@ -492,7 +493,7 @@
                 totales.set(dueno, { dueno, numeroMovimientos: 0, cantidad: 0, monto: 0, clasificaciones: new Map() });
             }
             const total = totales.get(dueno);
-            const enGalones = unidadesGalon.has(normalize(unidad).replace(/\.$/, ''));
+            const enGalones = esUnidadGalon(unidad);
             const valores = { numeroMovimientos, cantidad: enGalones ? cantidad : 0, monto };
             acumularTotales(total, valores);
             if (porClasificacion) {
@@ -712,7 +713,7 @@
         }
     };
 
-    const notaApertura = 'Cada producto, unidad y grifo parte de 0.000.';
+    const notaApertura = 'Cada producto, unidad y grifo parte de 0.000. Abren período las entradas con factura o de más de 1000 GLN. El saldo inicial y los ingresos de merma solo suman.';
     const modosKardex = {
         vdc: {
             titulo: 'Kardex VDC',
@@ -766,6 +767,14 @@
     const compararRegistro = (a, b) => (a.registroIso || '9999-12-31 23:59:59')
         .localeCompare(b.registroIso || '9999-12-31 23:59:59') || a.id - b.id;
 
+    const abrePeriodoKardex = (mov) => {
+        if (mov.tipo !== 'ENTRADA' || !mov.fechaEmision) return false;
+        const texto = normalize(mov.observacion).replace(/[^\p{L}\p{N}]+/gu, ' ');
+        if (/\b(?:saldo inicial|ingreso (?:de )?merma)\b/.test(texto)) return false;
+        // La cantidad del resumen ya viene expresada en milésimas.
+        return Boolean(mov.factura) || (esUnidadGalon(mov.unidad) && mov.cantidad > 1000 * 1000);
+    };
+
     const prepararDetalleEntreEntradas = (grupos, modo) => {
         // Los grupos ya vienen por día de emisión, con las filas sin emisión al final.
         // Registro reúne todos los días fechados para ordenar también entre días distintos.
@@ -796,16 +805,17 @@
                 const fecha = mov.fechaEmision;
                 const clave = JSON.stringify([mov.productoId, mov.unidad, mov.grifoId || mov.grifo]);
                 const entrada = mov.tipo === 'ENTRADA';
+                const abrePeriodo = abrePeriodoKardex(mov);
                 let periodo = abiertos.get(clave);
-                if (!periodo || (entrada && fecha)) {
+                if (!periodo || abrePeriodo) {
                     if (periodo) cerrar(periodo, mov);
                     // Solo se arrastra el cierre anterior de este producto, unidad y grifo dentro de la selección.
                     const saldoInicial = fecha ? (periodo?.saldoFinal ?? 0) : null;
                     periodo = {
                         referencia: mov,
                         saldoInicial,
-                        nombre: !fecha ? 'Sin emisión' : entrada ? `Entrada #${mov.id}` : 'Sin entrada previa visible',
-                        inicio: entrada && fecha ? mov : null,
+                        nombre: !fecha ? 'Sin emisión' : abrePeriodo ? `Entrada #${mov.id}` : 'Sin abastecimiento previo',
+                        inicio: abrePeriodo ? mov : null,
                         entradas: vacio(), salidas: vacio(), porClase: new Map(), movimientos: [],
                         diferencia: 0, sinHora: 0
                     };
@@ -822,7 +832,7 @@
                 const neto = entrada ? mov.cantidad : -mov.cantidad;
                 periodo.movimientos.push(mov);
                 periodo.diferencia += neto;
-                filas.push({ mov, periodo: periodo.nombre, neto });
+                filas.push({ mov, periodo: periodo.nombre, neto, abrePeriodo });
             }
         }
         cerrarPendientes();
@@ -843,7 +853,7 @@
     };
 
     // En pantalla y PDF el cierre acompaña al último movimiento de su cuenta.
-    // Excel conserva los períodos en el orden de sus cortes y la siguiente entrada como límite.
+    // Excel conserva los períodos en el orden de sus cortes y el siguiente abastecimiento como límite.
     function* filasKardex(filas) {
         const porUltimoMovimiento = new Map();
         const etiquetaFinal = report.hastaHoy ? 'Hasta hoy' : 'Hasta el corte';
@@ -1059,6 +1069,7 @@
 
                 const textosDetalle = new WeakMap();
                 const detalle = [];
+                const iniciosPeriodo = new Set();
                 const fechasDetalle = (emision, registro) => {
                     if (!kardex) return [emision];
                     return modo === 'registro' ? [registro, emision] : [emision, registro];
@@ -1093,7 +1104,8 @@
                     detalle.push(filaSubtotalPdf([subtotal], grupo));
                 };
                 if (kardex) {
-                    for (const { mov, cierre, marcaFin } of filasKardex(contexto.entreEntradas)) {
+                    for (const { mov, cierre, marcaFin, abrePeriodo } of filasKardex(contexto.entreEntradas)) {
+                        if (abrePeriodo) iniciosPeriodo.add(detalle.length);
                         if (mov) agregarMovimiento(mov);
                         else detalle.push(bloquePeriodoPdf(doc, width, cierre, modo, marcaFin));
                     }
@@ -1104,7 +1116,7 @@
                     }
                 }
                 doc.addPage();
-                titulo(kardex ? 'Movimientos y saldos entre entradas' : 'Detalle de movimientos por fecha de emisión', 36);
+                titulo(kardex ? 'Movimientos y saldos entre abastecimientos' : 'Detalle de movimientos por fecha de emisión', 36);
                 let inicioDetalle = 41;
                 if (kardex) {
                     doc.setFont('helvetica', 'normal');
@@ -1113,9 +1125,9 @@
                     doc.text(lineas, left, inicioDetalle);
                     inicioDetalle += 4 * lineas.length;
                 }
-                // El espacio forma parte de la entrada para que no quede suelto al cambiar de página.
+                // Solo se separan visualmente las entradas que abren período.
                 const espacioEntrada = 6;
-                const separarEntrada = (row) => kardex && row.index > 0 && row.raw[colTipo] === tipoResumen.ENTRADA;
+                const separarEntrada = (row) => row.index > 0 && iniciosPeriodo.has(row.index);
                 doc.autoTable({
                     ...layout,
                     startY: inicioDetalle,
@@ -1331,7 +1343,7 @@
                     ...desglose.map((grupo) => importeExcel(grupo?.monto ?? 0)), importeExcel(salidas.monto)
                 ];
             });
-            const notaCorte = modo === 'registro' ? ' Desde y Hasta indican el registro de cada entrada.' : '';
+            const notaCorte = modo === 'registro' ? ' Desde y Hasta indican el registro de los abastecimientos que delimitan el período.' : '';
             agregarHoja('Por período', columnas, periodos, true,
                 `Saldo final = saldo inicial + entradas − salidas. ${notaApertura} Solo se acumulan movimientos visibles con fecha de emisión.${notaCorte}`, colores);
         }
