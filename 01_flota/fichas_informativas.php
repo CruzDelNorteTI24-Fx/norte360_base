@@ -91,7 +91,8 @@ try {
 
     $driverWhere = "
         UPPER(TRIM(IFNULL(t.clm_tra_tipo_trabajador, ''))) = 'CONDUCTOR'
-        AND UPPER(TRIM(IFNULL(t.clm_tra_contrato, ''))) = 'ACTIVO'
+        -- Filtro desactivado para mostrar conductores sin importar su estado contractual.
+        -- AND UPPER(TRIM(IFNULL(t.clm_tra_contrato, ''))) = 'ACTIVO'
     ";
 
     $drivers = fi_fetch_all($conn, "
